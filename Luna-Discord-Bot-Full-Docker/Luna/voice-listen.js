@@ -69,6 +69,11 @@ function createListener({ config, console, voice, OpusEncoder, WakeWordEngine, t
   const OWW_GAIN = config.OWW_GAIN;
 
   let wakeEngine = null; // set by initWakeWord(); null means fall back to transcript matching
+  // OWW_SHADOW_MODEL_PATH: a second "hey Luna" model scored on the same audio,
+  // for comparison only. It never decides anything: at the end of each
+  // utterance its peak score and whether it would have fired go in the
+  // wake-word log as a 'shadow' event, next to what the live model decided.
+  let shadowEngine = null;
 
   // ENERGY_THRESHOLD gates which audio is buffered for Whisper. It is INDEPENDENT
   // of wake word detection — the detector always receives every frame. If the
@@ -150,6 +155,20 @@ function createListener({ config, console, voice, OpusEncoder, WakeWordEngine, t
       console.warn(`[oww] unavailable (${err.message})`);
       console.warn('[oww] falling back to transcript wake word matching');
       wakeEngine = null;
+    }
+    if (wakeEngine && config.OWW_SHADOW_MODEL_PATH) {
+      try {
+        shadowEngine = await WakeWordEngine.load({
+          modelPath:     config.OWW_SHADOW_MODEL_PATH,
+          melspecPath:   OWW_MELSPEC,
+          embeddingPath: OWW_EMBEDDING,
+          agcTargetRms:  config.OWW_AGC_TARGET_RMS,
+        });
+        console.log(`[oww] shadow model ${path.basename(config.OWW_SHADOW_MODEL_PATH)} scored alongside (logged only, never answers)`);
+      } catch (err) {
+        console.warn(`[oww] shadow model unavailable (${err.message}) — comparison off`);
+        shadowEngine = null;
+      }
     }
   }
 
@@ -266,6 +285,23 @@ function createListener({ config, console, voice, OpusEncoder, WakeWordEngine, t
       ? createWakeFeeder(wakeStream, { frameMs: DECODER_CHUNK_MS, maxFillMs: MAX_SILENCE_FILL_MS })
       : null;
 
+    // The shadow model (OWW_SHADOW_MODEL_PATH): the same audio and settings,
+    // its own stream and gain, nothing acted on. shadowFired: it would have
+    // fired since the last utterance ended.
+    let shadowFired = false;
+    const shadowStream = shadowEngine && wakeStream
+      ? shadowEngine.createStream({ threshold: OWW_THRESHOLD, triggerFrames: OWW_TRIGGER_FRAMES, refractoryMs: OWW_REFRACTORY_MS,
+                                     gain: OWW_GAIN, label: `${userId} (shadow)`, onDetect: () => { shadowFired = true; } })
+      : null;
+    const feedShadow = shadowStream
+      ? createWakeFeeder(shadowStream, { frameMs: DECODER_CHUNK_MS, maxFillMs: MAX_SILENCE_FILL_MS })
+      : null;
+    const recordShadow = (live, durationMs) => {
+      if (!shadowStream) return;
+      wakeLog.record('shadow', userId, { peak: shadowStream.takePeak(), fired: shadowFired, live, ms: Math.round(durationMs) });
+      shadowFired = false;
+    };
+
     const decodePacket = createPacketDecoder(new OpusEncoder(48000, 1), {
       onPcm,
       onUndecodable: count => console.warn(`[${nameOf(userId)}] ${count} audio packet(s) could not be decoded — dropped ` +
@@ -296,6 +332,7 @@ function createListener({ config, console, voice, OpusEncoder, WakeWordEngine, t
           }
         }).catch(() => {});
       }
+      if (feedShadow) feedShadow(frame).catch(() => {});
       segmenter.push(frame);
     }
 
@@ -415,12 +452,14 @@ function createListener({ config, console, voice, OpusEncoder, WakeWordEngine, t
             );
           }
           wakeLog.record('discarded', userId, { peak, ms: Math.round(durationMs) });
+          recordShadow('discarded', durationMs);
           onDiscard(pcm, userId, { peak, durationMs, connection, channel });
           flushing = false;
           return;
         }
       }
 
+      recordShadow(followUp ? 'follow-up' : verdict, durationMs);
       console.log(`[${nameOf(userId)}] Processing ${Math.round(durationMs)}ms utterance...`);
       onUtterance(pcm, userId, connection, channel, followUp || (wakeStream ? verdict === 'detected' : false), verdict === 'candidate' && !followUp)
         .finally(() => { flushing = false; });
@@ -475,6 +514,7 @@ function createListener({ config, console, voice, OpusEncoder, WakeWordEngine, t
         userGainState.set(userId, wakeStream.exportGainState());
         wakeStream.close();
       }
+      shadowStream?.close();
       captureStates.delete(userId);
       listeningUsers.delete(userId);
       // Stream closed — speaking.start will re-trigger continuousCapture next time user speaks
@@ -486,6 +526,7 @@ function createListener({ config, console, voice, OpusEncoder, WakeWordEngine, t
       clearTimeout(listenTimer);
       segmenter.close();
       if (wakeStream) wakeStream.close();
+      shadowStream?.close();
       captureStates.delete(userId);
       listeningUsers.delete(userId);
     });

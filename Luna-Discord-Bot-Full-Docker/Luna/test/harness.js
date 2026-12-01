@@ -75,7 +75,8 @@ module.exports = function boot(env = {}) {
   const mods = {
     '@discordjs/voice': voice, 'discord.js': discord, 'discord-api-types/v10': { GatewayIntentBits: {} },
     'prism-media': { opus: { Decoder: class extends PassThrough {} } }, '@discordjs/opus': { OpusEncoder: class { decode(b) { if (b[0] === 0xBA && b[1] === 0xD0) throw new Error('The compressed data passed is corrupted'); return b; } } }, dotenv: { config() {} },
-    './wakeword': { WakeWordEngine: { load: async (opts) => { S.wakeLoad = opts; await new Promise(r => setTimeout(r, S.wakeLoadMs ?? 0));
+    './wakeword': { WakeWordEngine: { load: async (opts) => { if (S.shadowLoadFails && /nowhere/.test(opts.modelPath || '')) throw new Error('ENOENT: no such file');
+      if (!/nowhere|local\//.test(opts.modelPath || '')) S.wakeLoad = opts; await new Promise(r => setTimeout(r, S.wakeLoadMs ?? 0));
       return { createStream: (opts) => { (S.wake ??= {})[opts.label] = opts;
         return { write: () => Promise.resolve(null), takePeak: () => { const p = (S.peaks ??= {})[opts.label] || 0; S.peaks[opts.label] = 0; return p; }, takeHealthPeak: () => 0, close() {}, exportGainState: () => ({}), chunksProcessed: 0, queueDepth: 0, lastGain: 1, lastRms: 0 }; } }; } } },
     fs: { promises: {   // the wake-word log (wake-log.js): S.wakeLog has its lines, S.wakeLogDown makes writes fail

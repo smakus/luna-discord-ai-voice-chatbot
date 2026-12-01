@@ -32,6 +32,7 @@ const SETTINGS = [
   // Wake word
   { name: 'OWW_ENABLED', type: 'bool', default: true },
   { name: 'OWW_MODEL_PATH', type: 'string' },
+  { name: 'OWW_SHADOW_MODEL_PATH', type: 'string', default: '' },
   { name: 'OWW_MELSPEC_PATH', type: 'string' },
   { name: 'OWW_EMBEDDING_PATH', type: 'string' },
   { name: 'OWW_THRESHOLD', type: 'float', default: 0.5, min: 0, max: 1 },
