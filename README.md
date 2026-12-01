@@ -501,6 +501,7 @@ Luna listens to each person separately. A small wake-word model scores everythin
 | --- | --- | --- |
 | `OWW_ENABLED` | `true` | `false` falls back to matching "hey Luna" in the transcript |
 | `OWW_MODEL_PATH` | `hey_luna.onnx` | Wake word classifier |
+| `OWW_SHADOW_MODEL_PATH` | unset | A second "hey Luna" model to compare against, scored on the same audio but never acted on. At the end of each utterance its peak score, whether it would have fired (same threshold and frames) and what the live model decided go in the wake-word log as a `shadow` event. For trying a different model on real voices before switching. Put the file in `Luna/local/` (mounted at `/app/local`) |
 | `OWW_THRESHOLD` | `0.5` | Detection confidence; tune it against real scores |
 | `OWW_TRIGGER_FRAMES` | `1` | Consecutive frames above threshold required |
 | `OWW_CANDIDATE_THRESHOLD` | `0.1` | Two-stage detection: an utterance that peaks at or above this but never reaches `OWW_THRESHOLD` is transcribed anyway, and kept only if Whisper hears "Luna" in it. Catches "hey Luna" run straight into the question, which the model scores low. `0` turns it off; it has no effect when it isn't below `OWW_THRESHOLD` |

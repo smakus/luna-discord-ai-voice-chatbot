@@ -237,5 +237,29 @@ const keepAlive = setInterval(() => {}, 1000);
     assert.strictEqual(H.S.logs.filter(l => /\[wake-log\] can't write/.test(l)).length, 1);
     ok("the wake-word log can't be written → warned once, Luna carries on"); }
 
+  console.log('shadow model (OWW_SHADOW_MODEL_PATH): scored and logged, never answers');
+  { const H = await wakeRig(); H.S.llmScript = sse('Hi.');
+    assert.ok(!H.S.wake['u1 (shadow)'], 'no shadow stream without the setting');
+    await H.utter(0.001, 'just chatting');
+    assert.ok(!(H.S.wakeLog || []).some(e => e.event === 'shadow')); ok('no OWW_SHADOW_MODEL_PATH → no shadow model, no shadow events'); }
+  { const H = await wakeRig({ OWW_SHADOW_MODEL_PATH: '/app/local/community.onnx' }); H.S.llmScript = sse('It is sunny.');
+    const shadow = H.S.wake['u1 (shadow)'];
+    assert.ok(shadow && shadow.threshold === H.S.wake.u1.threshold, 'a second stream per speaker, same threshold');
+    assert.ok(H.S.logs.some(l => /\[oww\] shadow model community\.onnx scored alongside \(logged only, never answers\)/.test(l)));
+    (H.S.peaks ??= {})['u1 (shadow)'] = 0.62; shadow.onDetect(0.62, Date.now());       // the shadow model fires on ordinary chatter
+    const before = H.S.llmRequests.length;
+    await H.utter(0.001, 'did you see the game last night');
+    assert.strictEqual(H.S.llmRequests.length, before, 'the shadow firing does not make her answer');
+    let ev = H.S.wakeLog.filter(e => e.event === 'shadow');
+    assert.deepStrictEqual(ev.map(e => [e.peak, e.fired, e.live]), [[0.62, true, 'discarded']]);
+    await H.utter(0.9, 'what is the weather', true);                          // the live model hears "hey Luna", the shadow doesn't
+    ev = H.S.wakeLog.filter(e => e.event === 'shadow');
+    assert.deepStrictEqual(ev.slice(1).map(e => [e.fired, e.live]), [[false, 'detected']]);
+    assert.ok(H.S.llmRequests.length > before, 'the live model still answers');
+    ok('a shadow model logs its peak and whether it would have fired, next to the live verdict; it never answers'); }
+  { const H = boot({ OWW_SHADOW_MODEL_PATH: '/nowhere.onnx' }); H.S.shadowLoadFails = true; await H.start();
+    assert.ok(H.S.logs.some(l => /\[oww\] shadow model unavailable \(ENOENT: no such file\) — comparison off/.test(l)));
+    assert.ok(H.S.logs.some(l => /\[oww\] active/.test(l)), 'the live model still loaded');
+    ok('a shadow model that will not load → reported, the live model unaffected'); }
   console.log('ALL PASS'); clearInterval(keepAlive);
 })().catch(e => { console.error('FAIL:', e.stack); process.exit(1); });
