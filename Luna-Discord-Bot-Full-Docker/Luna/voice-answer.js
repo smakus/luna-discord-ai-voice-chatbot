@@ -236,6 +236,16 @@ function createVoiceAnswerer({ config, console, llm, playback, session, whisper,
 
   // Music commands, "what song is this?", top songs, "leave": answered at once,
   // before the LLM. Resolves to true when it answered.
+  // If smakbot then can't play what was asked (smakbot-replies.js), she says so
+  // to this speaker, after whatever of theirs is already queued.
+  function reportTo(connection, userId) {
+    return line => {
+      console.log(`[${nameOf(userId)}] [music] ${line}`);
+      playback.say(line, { connection, userId, generation: playback.generationOf(userId) ?? playback.nextGeneration(userId),
+                           wanted: () => session.connection === connection, cache: false });
+    };
+  }
+
   async function answerFixed(what, { connection, channel, userId }) {
     const guildId = session.channel?.guild?.id || '';
     if (what.type === 'music') {
@@ -247,7 +257,7 @@ function createVoiceAnswerer({ config, console, llm, playback, session, whisper,
       if (!playback.busy) {
         playback.playSound(CHIME_PATH, connection).catch(() => {});
       }
-      const ack = await actions.musicCommand(what, { channel, guildId, userId });
+      const ack = await actions.musicCommand(what, { channel, guildId, userId, report: reportTo(connection, userId) });
       if (ack) playback.say(ack, { connection, userId, generation: musicGeneration, cache: !!what.command.fixedAck });
       return true;
     }
@@ -562,7 +572,7 @@ function createVoiceAnswerer({ config, console, llm, playback, session, whisper,
       };
       // What the model's tool calls mean (read in answer-llm.js, acted on in
       // actions.js). A search is announced and handled as a search.
-      const tools = actions.toolHandler({ channel, userId,
+      const tools = actions.toolHandler({ channel, userId, report: reportTo(connection, userId),
         // Asked by voice: the picture goes in the text channel.
         onPicture: (picture, pictureQuery) => {
           if (!channel?.send) return;
@@ -629,7 +639,7 @@ function createVoiceAnswerer({ config, console, llm, playback, session, whisper,
       const cancel = new AbortController();
       playback.trackRequest(userId, cancel);
       try {
-        await actions.musicFollowUp({ answer: spoken, musicCalled, channel, userId, log: `[${nameOf(userId)}] [LLM]`,
+        await actions.musicFollowUp({ answer: spoken, musicCalled, channel, userId, log: `[${nameOf(userId)}] [LLM]`, report: reportTo(connection, userId),
                                       stream: { reasoning: 'off', signal: cancel.signal }, stop: superseded });
       } finally {
         playback.untrackRequest(userId, cancel);

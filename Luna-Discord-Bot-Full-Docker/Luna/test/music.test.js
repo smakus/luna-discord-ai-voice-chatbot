@@ -275,5 +275,33 @@ const keepAlive = setInterval(() => {}, 1000);
     await H.say('Luna, queue up Africa by Toto'); await H.until(() => H.S.sends.includes('!play Africa Toto') && H.S.replies.length > 0);
     await H.wait(50); assert.strictEqual(H.S.replies.length, 1, 'the follow-up posts nothing'); assert.strictEqual(H.S.replies[0].content, 'Queued up "Africa" by Toto for you!');
     ok('text: the same follow-up; its calls reach smakbot, only the first answer is posted'); }
+  console.log("smakbot couldn't play it → Luna says so");
+  const smakbotError = (H, id, msg) => H.T.client.emit('messageCreate', { author: { bot: true, username: 'smakbot' }, reference: { messageId: id },
+    content: '', embeds: [{ title: 'Error', description: '```text\n' + msg + '\n```' }], channel: H.text });
+  const postedId = (H, text) => Object.keys(H.S.posted || {}).find(id => H.S.posted[id] === text);
+  { const H = await setup(); H.S.tts.length = 0;
+    await H.T.handleQuery('play Hydination Theme', H.S.lastConnection, H.text, Date.now(), 'u1');
+    await H.until(() => postedId(H, '!play Hydination Theme'));
+    await H.until(() => H.S.tts.some(t => /playing Hydination Theme/.test(t.text)));
+    smakbotError(H, postedId(H, '!play Hydination Theme'), 'Search returned no results with youtube:search for:  ytsearch:Hydination Theme');
+    await H.until(() => H.S.tts.some(t => t.text === "Sorry, smakbot couldn't find Hydination Theme."));
+    assert.deepStrictEqual(H.S.tts.map(t => t.text), ['Okay, playing Hydination Theme.', "Sorry, smakbot couldn't find Hydination Theme."]);
+    assert.strictEqual(H.S.llmRequests.length, 0);
+    ok('voice: "Okay, playing …" at once, then "Sorry, smakbot couldn\'t find …" when smakbot replies that it found nothing'); }
+  { const H = await setup(); H.S.tts.length = 0;
+    await H.T.handleQuery('play Haida Gwaii National Anthem', H.S.lastConnection, H.text, Date.now(), 'u1');
+    await H.until(() => postedId(H, '!play Haida Gwaii National Anthem'));
+    const before = H.S.sends.length;
+    smakbotError(H, postedId(H, '!play Haida Gwaii National Anthem'), 'The bot is not in a voice channel.\nUse the summon command to bring the bot to your voice channel.');
+    await H.until(() => H.S.sends.length >= before + 2);
+    assert.deepStrictEqual(H.S.sends.slice(before).map(m => m.content ?? m), ['!summon', '!play Haida Gwaii National Anthem']);
+    await H.wait(100); assert.ok(!H.S.tts.some(t => /smakbot/.test(t.text)), 'the retry is silent');
+    ok('smakbot dropped from the voice channel → summoned and the command sent again, silently'); }
+  { const H = await textRig(); H.S.nowPlaying = { playing: false };
+    await H.say('Luna, play Hydination Theme'); await H.until(() => postedId(H, '!play Hydination Theme') && H.S.replies.length > 0);
+    smakbotError(H, postedId(H, '!play Hydination Theme'), 'Search returned no results with youtube:search for:  ytsearch:Hydination Theme');
+    await H.until(() => H.S.replies.length > 1);
+    assert.deepStrictEqual(H.S.replies.map(r => r.content ?? r), ['Okay, playing Hydination Theme.', "Sorry, smakbot couldn't find Hydination Theme."]);
+    ok('text: the same, as a reply to their message'); }
   console.log('ALL PASS'); clearInterval(keepAlive);
 })().catch(e => { console.error('FAIL:', e.stack); process.exit(1); });

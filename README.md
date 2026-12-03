@@ -688,6 +688,7 @@ Luna doesn't play music herself. She drives [smakbot](https://github.com/smakus/
 | "is Tom Sawyer in our top ten?" / "what do we listen to most?" | Her LLM looks up the most played list and answers |
 
 - **When music is already playing,** she says *"Adding … to the queue"* instead of *"Okay, playing …"*, since smakbot plays it after what's on now.
+- **When smakbot can't play it,** she says so after the fact: she says *"Okay, playing …"* straight away, and if smakbot then replies that its search found nothing, she follows up with *"Sorry, smakbot couldn't find …"* (out loud, or as a reply in text). If Discord had just dropped smakbot from the voice channel, she summons it and sends the request again, silently. Other errors are passed on in smakbot's words.
 - **`--for=@you`** credits the song to you instead of Luna, in smakbot's "Now playing", its status and Luna's own "what song is this?". It's sent without pinging you.
 - **"Play top of the world"** is still a song search. Only "the top N" / "most played" / "my favorites" mean the top-songs list.
 - **When smakbot joins or leaves,** Luna says so briefly: *"smakbot has joined."*

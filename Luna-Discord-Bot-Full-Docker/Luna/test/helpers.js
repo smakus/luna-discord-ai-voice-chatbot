@@ -70,7 +70,8 @@ const NP = { playing: true, paused: false, title: 'Seal - Crazy (Official Music 
 const textRig = async (env = {}) => {
   const H = boot({ TEXT_CHAT_CHANNELS: 'textbuffet', ...env }); await H.start();
   H.chan = (name = 'textbuffet') => ({ id: 'c-' + name, name, typing: 0, sendTyping() { this.typing++; return Promise.resolve(); },
-    send: async m => { H.S.sends.push(m); return {}; } });
+    send: async m => { H.S.sends.push(m); const id = 'msg' + (H.S.nextMsg = (H.S.nextMsg || 0) + 1);
+      (H.S.posted ??= {})[id] = typeof m === 'string' ? m : m.content; return { id, content: H.S.posted[id] }; } });
   H.say = async (content, { user = 'u1', name = 'Sam', channel = H.chan() } = {}) => {
     const msg = { content, author: { id: user, username: user, bot: false }, member: { displayName: name }, channel,
       reply: async r => { H.S.replies.push(r); }, react: async e => { (H.S.reactions ??= []).push(e); } };

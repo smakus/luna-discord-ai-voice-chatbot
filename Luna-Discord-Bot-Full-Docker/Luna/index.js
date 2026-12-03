@@ -25,6 +25,7 @@ const { createImageSearch } = require('./image-search');
 const { createTextCommands } = require('./text-commands');
 const { createAutoJoin, named } = require('./auto-join');
 const { startToolsServer } = require('./tools-server');
+const { createSmakbotReplies } = require('./smakbot-replies');
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -127,7 +128,7 @@ if (config.WAKE_SHADOW) setInterval(() => wakeBackup.report(), config.WAKE_SHADO
 const answerer = createVoiceAnswerer({
   config, console, llm, playback, session, fetchTTS,
   whisper,
-  sendCommand: (channel, command, requesterId) => sendSmakbotCommand(channel, command, requesterId),
+  sendCommand: (channel, command, requesterId, report) => sendSmakbotCommand(channel, command, requesterId, report),
   leave: userId => leaveOnRequest(userId),
   expectQuestion: (userId, ms, why) => listener.expectQuestion(userId, ms, why),
   nowPlaying, imageSearch, nameOf, wakeLog,
@@ -161,6 +162,7 @@ client.on(Events.ClientReady, async () => {
 // Typed questions ("Luna, …", text-chat.js) first, then the !luna commands
 // (text-commands.js).
 client.on(Events.MessageCreate, async message => {
+  if (smakbotReplies.onMessage(message)) return;
   if (textChat.onMessage(message)) return;
   textCommands.onMessage(message);
 });
@@ -180,10 +182,22 @@ function leaveOnRequest(userId) {
 // first if it isn't in the voice channel, credited to whoever asked
 // (requesterId). Used by the fixed commands and by the LLM's music tools, by
 // voice and by text.
-function sendSmakbotCommand(channel, command, requesterId = null) {
+// report(text): how to tell the asker if smakbot then can't do it (smakbot-replies.js).
+async function sendSmakbotCommand(channel, command, requesterId = null, report = null) {
   const musicBotPresent = !!session.channel?.members?.some(m => m.user.username.toLowerCase().includes('smakbot'));
-  return postSmakbotCommand(channel, command, { musicBotPresent, console, requesterId });
+  const sent = await postSmakbotCommand(channel, command, { musicBotPresent, console, requesterId });
+  if (report && /^!play/.test(command.text)) smakbotReplies.track(sent, { channel, command: { ...command, text: sent?.content || command.text }, report });
+  return sent;
 }
+
+// smakbot's replies to Luna's commands: a song it couldn't find is reported to
+// whoever asked; if Discord had just dropped smakbot from the voice channel,
+// it is summoned and the command sent again, silently, once.
+const smakbotReplies = createSmakbotReplies({
+  console,
+  isSmakbot: author => !!author?.bot && /smakbot/i.test(author.username || ''),
+  resend: (channel, text) => channel.send({ content: text, allowedMentions: { parse: [] } }).catch(() => null),
+});
 
 client.on(Events.Error, console.warn);
 

@@ -246,9 +246,11 @@ async function sendSmakbotCommand(channel, command, { musicBotPresent = false, c
     );
   }
   const message = forSomeone ? { content: command.text, allowedMentions: { parse: [] } } : command.text;
-  await channel.send(message).catch(err =>
-    console.error(`Failed to send ${command.text}:`, err.message)
-  );
+  // The posted message, so smakbot's reply to it can be read (smakbot-replies.js); null if it failed.
+  return channel.send(message).catch(err => {
+    console.error(`Failed to send ${command.text}:`, err.message);
+    return null;
+  });
 }
 
 module.exports = {

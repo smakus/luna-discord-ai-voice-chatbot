@@ -91,9 +91,11 @@ function createTextChat({ config, llm, console, botId, isReady, inChannels, send
 
     const what = route(question, { voice: false });
     const guildId = message.guild?.id || '';
+    // If smakbot then can't play what was asked (smakbot-replies.js): a reply to their message.
+    const report = line => { console.log(`[text] ${line}`); reply(message, line).catch(() => {}); };
     // "Luna, play …", "skip", "stop": straight to smakbot, as by voice.
     if (what.type === 'music') {
-      const ack = await actions.musicCommand(what, { channel, guildId, userId });
+      const ack = await actions.musicCommand(what, { channel, guildId, userId, report });
       if (ack) await reply(message, ack).catch(() => {});
       return;
     }
@@ -116,7 +118,7 @@ function createTextChat({ config, llm, console, botId, isReady, inChannels, send
     const pictures = [];   // post_image calls: found while answering, attached to the reply
     const conversation = { tag: 'text', textMode: true, memoryKey: `text:${channel.id}`, toolNames: TEXT_TOOL_NAMES };
     try {
-      const tools = actions.toolHandler({ channel, userId,
+      const tools = actions.toolHandler({ channel, userId, report,
         onPicture: picture => pictures.push(picture),
         onSay: line => sayInVoice(line, userId, name),
         onOther: t => {
@@ -130,7 +132,7 @@ function createTextChat({ config, llm, console, botId, isReady, inChannels, send
         useSearch: llm.offerSearch(question), onTool: tools.onTool })) {
         text += piece;
       }
-      await actions.musicFollowUp({ answer: text, musicCalled: tools.musicCalled(), channel, userId, log: '[text]', stream: conversation });
+      await actions.musicFollowUp({ answer: text, musicCalled: tools.musicCalled(), channel, userId, log: '[text]', stream: conversation, report });
     } catch (err) {
       failed = true;
       console.error(`[text] answer failed: ${err.message}`);
