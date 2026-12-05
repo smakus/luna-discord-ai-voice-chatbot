@@ -116,6 +116,7 @@ module.exports = function boot(env = {}) {
     if (body.model !== S.model) return { ok: false, status: 404, text: async () => 'model not found' };
     if (S.mcpDown && body.integrations) return { ok: false, status: 400, text: async () => JSON.stringify({ error: { message: "Unable to connect to remote MCP server 'tavily' at url 'https://mcp.tavily.com/mcp/'. Please ensure the provided url is correct and the server is reachable." } }) };
     if (S.lunaDown && body.integrations?.some(i => i.id === 'mcp/luna')) return { ok: false, status: 400, text: async () => JSON.stringify({ error: { message: "Unable to connect to MCP server 'luna' at url 'http://127.0.0.1:8895/mcp'.", type: 'mcp_connection_error', param: 'integrations' } }) };
+    if (S.noReasoningSetting && body.reasoning) return { ok: false, status: 400, text: async () => JSON.stringify({ error: { message: `Model '${body.model}' does not expose reasoning configuration.`, type: 'invalid_request', param: 'reasoning', code: 'invalid_value' } }) };
     if (S.force400) return { ok: false, status: 400, text: async () => 'max_output_tokens must be positive' };
     S.stored ??= new Set();
     if (body.previous_response_id && !S.stored.has(body.previous_response_id))
