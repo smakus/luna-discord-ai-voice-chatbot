@@ -98,8 +98,11 @@ function speakerLine(name) {
 //   extra       e.g. QUICK_PROMPT for a quick-answer retry
 //   flavor      the occasional personality line, already chosen or ''
 //   text        the text-channel version of her (textBasePrompt) instead of voice
+// LM_SYSTEM_PREFIX, if set, goes first: some models take settings only as a
+// system line (Qwen4 in LM Studio: "Reasoning effort is set to low.").
 function systemPrompt({ config, timeZone, now = new Date(), expressive = '', search = false, tools = new Set(), speaker = '', music = '', extra = '', flavor = '', text = false }) {
-  return (text ? textBasePrompt(config) : basePrompt(config)) + ' ' + todayLine(timeZone, now) +
+  return (config.LM_SYSTEM_PREFIX ? config.LM_SYSTEM_PREFIX + ' ' : '') +
+    (text ? textBasePrompt(config) : basePrompt(config)) + ' ' + todayLine(timeZone, now) +
     (expressive ? ' ' + expressive : '') +
     (search ? ' ' + SEARCH_PROMPT : '') +
     (tools.size && toolsLine(tools) ? ' ' + toolsLine(tools) : '') +

@@ -147,6 +147,15 @@ const keepAlive = setInterval(() => {}, 1000);
     assert.ok(!/never say that you will search/.test(H2.S.llmRequests[0].system));
     ok('"don\'t announce the search" instruction: only when the search tool is offered, and only with Luna\'s own heads-up on'); }
 
+  { // Qwen4 in LM Studio: no reasoning setting, so every request that sends one is refused with a 400.
+    const H = await setup({ LLM_REASONING: 'off', LLM_THINK_LIMIT_MS: '300', ANNOUNCE_THINKING: 'false', LM_SYSTEM_PREFIX: 'Reasoning effort is set to low.' });
+    H.S.noReasoningSetting = true; H.S.llmRequests.length = 0; H.S.llmScripts = [reasoningDeltas(40, 50), sse('Quick answer here.')];
+    await H.T.handleQuery('why is the sky blue', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(150);
+    assert.deepStrictEqual(H.S.llmRequests.map(r => r.reasoning), ['off', undefined, 'off', undefined]);
+    assert.ok(H.S.llmRequests.every(r => r.system.startsWith('Reasoning effort is set to low. You are Luna')), H.S.llmRequests[0].system.slice(0, 60));
+    assert.strictEqual(H.S.tts.at(-1).text, 'Quick answer here.');
+    assert.ok(H.S.logs.some(l => /takes no reasoning setting — asking without "off"/.test(l)));
+    ok('model with no reasoning setting (400): asked again without it, quick retry too; LM_SYSTEM_PREFIX starts every system prompt'); }
 
   console.log('ALL PASS'); clearInterval(keepAlive);
 })().catch(e => { console.error('FAIL:', e.stack); process.exit(1); });

@@ -512,6 +512,16 @@ function createLlm({ config, fetch, console, expressivePrompt = () => '', musicL
           continue;
         }
 
+        // The model has no reasoning setting in LM Studio ("does not expose
+        // reasoning configuration", e.g. Qwen4), so every request that sends one
+        // — LLM_REASONING, or the quick retry's "off" — is refused. Send it
+        // without; the model's own default (or LM_SYSTEM_PREFIX) applies.
+        if (body.reasoning && /reasoning configuration/i.test(errText)) {
+          console.warn(`[LLM] ${model} takes no reasoning setting — asking without "${body.reasoning}"`);
+          delete body.reasoning;
+          continue;
+        }
+
         // Otherwise a 4xx is most often a model that was switched or unloaded in
         // LM Studio since startup. Look it up again and retry once.
         if (!retriedModel && res.status >= 400 && res.status < 500) {

@@ -98,6 +98,7 @@ const SETTINGS = [
   { name: 'LM_CONCISE', type: 'bool', default: true },
   { name: 'LM_USE_NAMES', type: 'bool', default: true },
   { name: 'LLM_REASONING', type: 'string' },
+  { name: 'LM_SYSTEM_PREFIX', type: 'string' },
   { name: 'LLM_THINK_LIMIT_MS', type: 'int', default: 60000, min: 0 },
   // Sampling sent with every request (unset: LM Studio's own settings for the model).
   { name: 'LM_TEMPERATURE', type: 'float', min: 0, max: 2 },
