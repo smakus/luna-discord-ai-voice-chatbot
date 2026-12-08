@@ -109,6 +109,9 @@ module.exports = function boot(env = {}) {
       if (q.get('user')) { const who = (S.userTop ?? {})[q.get('user')];
         return { ok: true, json: async () => who ? { user: who.user, songs: who.songs.slice(0, n) } : { user: null, matches: S.userMatches ?? [] } }; }
       return { ok: true, json: async () => ({ songs: (S.topSongs ?? []).slice(0, n) }) }; }
+    if (url.includes('/queue')) { (S.queueAsked ??= []).push(url); if (S.musicDown) throw new Error('connect ECONNREFUSED');
+      return { ok: true, json: async () => S.queue ?? { playing: false, paused: false, repeat: 'off', now_playing: null,
+        queue: { count: 0, duration: 0, ends_in: 0, unknown_durations: 0, songs: [] } } }; }
     if (url.includes('now-playing')) { S.nowPlayingAsked = (S.nowPlayingAsked || 0) + 1; if (S.musicDown) throw new Error('connect ECONNREFUSED'); return { ok: true, json: async () => S.nowPlaying ?? { playing: false } }; }
     if (url.endsWith('/api/v1/models')) return { ok: true, json: async () => ({ models: [{ type: 'llm', loaded_instances: [{ id: S.model }] }] }) };
     const body = JSON.parse(init.body); S.llmRequests.push({ at: Date.now(), model: body.model, prev: body.previous_response_id, reasoning: body.reasoning, sampling: Object.fromEntries(['temperature', 'top_p', 'top_k', 'min_p', 'repeat_penalty'].filter(k => k in body).map(k => [k, body[k]])), input: body.input, system: body.system_prompt, tools: !!(body.integrations && body.integrations.length), integrations: body.integrations });

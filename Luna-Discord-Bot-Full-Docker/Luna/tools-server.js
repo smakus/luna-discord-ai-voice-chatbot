@@ -1,7 +1,7 @@
 // ─── Luna's tools, served to LM Studio ────────────────────────────────────────
 //
-// Besides the fixed commands, the LLM can play, skip and stop music, look up
-// the most played and requested songs, post a picture, leave the channel and
+// Besides the fixed commands, the LLM can play, skip and stop music, see
+// what's playing and queued, look up the most played and requested songs, post a picture, leave the channel and
 // say something in it (llm-tools.js). Luna serves the tools over MCP on
 // LUNA_MCP_PORT; LM Studio knows them from its mcp.json as "luna", and every
 // request offers them as mcp/luna. A tool's run() only answers the model: when
@@ -34,6 +34,9 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
       }
       return nowPlaying.listForModel(await nowPlaying.topSongs(n));
     },
+    // Asks smakbot what's playing and queued, in the voice session's server.
+    get_music_queue: async () => nowPlaying.listQueueForModel(
+      await nowPlaying.queue(session.channel?.guild?.id || '')),
     // Asks smakbot who requests the most.
     list_top_requesters: async ({ count }) => nowPlaying.listRequestersForModel(
       await nowPlaying.topRequesters(between(count, 1, 50, 5))),

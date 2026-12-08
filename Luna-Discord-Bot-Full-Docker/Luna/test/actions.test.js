@@ -41,11 +41,12 @@ describe('music commands', () => {
 });
 
 describe('smakbot answers', () => {
-  const nowPlaying = { enabled: true, describe: np => `This is ${np.title}.`, get: async () => ({ playing: true, title: 'Crazy' }),
+  const nowPlaying = { enabled: true, describe: (np, q) => `This is ${np.title}.${q ? ` Next: ${q.queue.songs[0].title}.` : ''}`,
+    get: async () => ({ playing: true, title: 'Crazy' }), queue: async () => ({ queue: { songs: [{ title: 'Kiss' }] } }),
     topSongs: async n => [n], describeTop: (s, n) => `top ${n}`, topRequests: async (u, n) => [u, n], describeRequests: (r) => `requests ${r[0]}` };
   it('"what song is this?", "our top songs", "my top songs"', async () => {
     const { actions } = rig({ nowPlaying });
-    assert.strictEqual(await actions.fixedAnswer({ type: 'now-playing' }, { userId: 'u1' }), 'This is Crazy.');
+    assert.strictEqual(await actions.fixedAnswer({ type: 'now-playing' }, { userId: 'u1' }), 'This is Crazy. Next: Kiss.');
     assert.strictEqual(await actions.fixedAnswer({ type: 'top-songs', count: 3 }, { userId: 'u1' }), 'top 3');
     assert.strictEqual(await actions.fixedAnswer({ type: 'top-songs', count: 3, mine: true }, { userId: 'u1' }), 'requests u1');
   });

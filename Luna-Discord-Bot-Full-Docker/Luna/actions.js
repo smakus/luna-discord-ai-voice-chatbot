@@ -41,7 +41,10 @@ function createActions({ llm, nowPlaying = null, imageSearch = null, sendCommand
   // ctx: { guildId, userId }
   async function fixedAnswer(what, { guildId = '', userId }) {
     if (!music()) return null;
-    if (what.type === 'now-playing') return nowPlaying.describe(await nowPlaying.get(guildId));
+    if (what.type === 'now-playing') {
+      const [np, q] = await Promise.all([nowPlaying.get(guildId), nowPlaying.queue(guildId)]);
+      return nowPlaying.describe(np, q);
+    }
     if (what.type === 'top-songs') {
       return what.mine
         ? nowPlaying.describeRequests(await nowPlaying.topRequests(userId, what.count), what.count)

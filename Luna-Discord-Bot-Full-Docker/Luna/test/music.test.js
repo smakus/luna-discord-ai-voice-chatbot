@@ -1,12 +1,12 @@
 // Music with smakbot: the LLM's music tools, polite commands, "adding … to the queue", the music follow-up, now playing, top songs and requests.
 // Run: npm test   (see docs/DEVELOPMENT.md)
-const { assert, boot, ok, sse, BUILTIN, setup, TOOL, FILL, T, isFiller, fillersIn, reasoningDeltas, searchPhase, tavily, found, msg, searched, FAKE, wakeRig, bareRig, MUSIC_CALL, NP, textRig, TOP, MINE, IMG_CALL, PICS, SAY, inVoice, daveSetup, loudChunk, fakeDave, voicecheck } = require('./helpers');
+const { assert, boot, ok, sse, BUILTIN, setup, TOOL, FILL, T, isFiller, fillersIn, reasoningDeltas, searchPhase, tavily, found, msg, searched, FAKE, wakeRig, bareRig, MUSIC_CALL, NP, QUEUE, textRig, TOP, MINE, IMG_CALL, PICS, SAY, inVoice, daveSetup, loudChunk, fakeDave, voicecheck } = require('./helpers');
 const keepAlive = setInterval(() => {}, 1000);
 
 (async () => {
   console.log('music tools (LLM → smakbot)');
   { const H = await setup({ LLM_TOOLS: 'true' });
-    assert.ok(H.S.logs.some(l => /\[tools\] play_music, play_top_songs, skip_song, pause_music, resume_music, stop_music, list_top_songs, list_top_requesters, post_image, leave_channel, say_in_voice offered to the LLM as mcp\/luna/.test(l)) && H.S.mcpPort === 8895);
+    assert.ok(H.S.logs.some(l => /\[tools\] play_music, play_top_songs, skip_song, pause_music, resume_music, stop_music, get_music_queue, list_top_songs, list_top_requesters, post_image, leave_channel, say_in_voice offered to the LLM as mcp\/luna/.test(l)) && H.S.mcpPort === 8895);
     H.S.llmRequests.length = 0; H.S.llmScript = [...sse('Sure thing!'), ...MUSIC_CALL('play_music', { query: 'chill lo-fi' }), ...sse('Coming right up.')];
     await H.T.handleQuery('put on something chill', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(200);
     assert.deepStrictEqual(H.S.llmRequests[0].integrations.map(i => i.id || i.server_label), ['tavily', 'mcp/luna'], 'search and the music tools');
@@ -152,12 +152,40 @@ const keepAlive = setInterval(() => {}, 1000);
     assert.strictEqual(H2.S.llmRequests.length, 1, 'tools off → no follow-up');
     ok('no follow-up when a music tool was called, or when the tools are off'); }
 
+  console.log('music queue (smakbot /queue)');
+  { const H = await setup({ LLM_TOOLS: 'true' }); H.S.queue = QUEUE;
+    const { Readable } = require('stream');
+    const call = async () => { const res = { status: 0, body: '', writeHead(s) { this.status = s; return this; }, end(b = '') { this.body = b; return this; } };
+      const req = Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_music_queue', arguments: {} } })]);
+      req.url = '/mcp'; req.method = 'POST'; await H.S.mcpHandler(req, res); return JSON.parse(res.body).result.content[0].text; };
+    assert.strictEqual(await call(), 'Now playing: Seal - Crazy, requested by smakus (2:19 left of 3:32).\n' +
+      '2 songs queued after it, 8:37 in total.\nThe music runs out in about 10:56.\nQueue, in order:\n' +
+      '1. Kiss From a Rose (4:48, requested by Luna, starts in 2:19)\n2. Prayer for the Dying (3:49, requested by kenbeans, starts in 7:07)');
+    H.S.queue = { ...QUEUE, paused: true, repeat: 'queue', queue: { ...QUEUE.queue, ends_in: null } };
+    const looped = await call(); assert.match(looped, /^Paused on: Seal - Crazy/); assert.match(looped, /on repeat, so the music will not run out/);
+    assert.ok(!/runs out in/.test(looped));
+    const many = Array.from({ length: 20 }, (_, i) => ({ position: i + 1, title: `Song ${i + 1}`, requested_by: null, duration: 3700, starts_in: null }));
+    H.S.queue = { ...QUEUE, queue: { count: 60, duration: 222000, ends_in: 222139, unknown_durations: 2, songs: many } };
+    const long = await call(); assert.match(long, /60 songs queued after it, 61:40:00 in total \(not counting 2 of unknown length/);
+    assert.match(long, /runs out in at least 61:42:19/); assert.match(long, /15\. Song 15 \(1:01:40\)\n…and 45 more\.$/);
+    H.S.queue = undefined; assert.strictEqual(await call(), 'Nothing is playing right now.\nNothing is queued after it.');
+    H.S.musicDown = true; assert.match(await call(), /could not be reached/);
+    H.S.musicDown = false; H.S.llmRequests.length = 0; H.S.llmScript = sse('Two more songs, about eleven minutes.');
+    await H.T.handleQuery('how long until the music ends?', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(100);
+    assert.ok(H.S.llmRequests[0].integrations.some(i => i.id === 'mcp/luna' && i.allowed_tools.includes('get_music_queue')));
+    ok('LLM tool get_music_queue: offered, answers with now playing, count, total, when the music ends and the queue in order; repeat, long queues, empty and unreachable said plainly'); }
+
   console.log('now playing (smakbot)');
-  { const H = await setup({}); H.S.nowPlaying = NP; H.S.llmRequests.length = 0;
+  { const H = await setup({}); H.S.nowPlaying = { ...NP, up_next: undefined }; H.S.queue = QUEUE; H.S.llmRequests.length = 0;
     await H.T.handleQuery("what song is this?", H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 0);
     assert.strictEqual(H.S.tts[0].text, 'This is Crazy by Seal, requested by smakus. Up next: Kiss From a Rose.');
     assert.strictEqual(H.S.llmRequests.length, 0);
-    ok('"what song is this?" → "This is Crazy by Seal, requested by smakus. Up next: Kiss From a Rose." (no LLM)'); }
+    assert.ok(H.S.queueAsked.length, 'up next comes from /queue');
+    ok('"what song is this?" → "This is Crazy by Seal, requested by smakus. Up next: Kiss From a Rose." (no LLM, up next from /queue)'); }
+  { const H = await setup({}); H.S.nowPlaying = NP;
+    await H.T.handleQuery("what song is this?", H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 0);
+    assert.strictEqual(H.S.tts[0].text, 'This is Crazy by Seal, requested by smakus.');
+    ok('empty queue → no "up next" (the old up_next field is no longer read)'); }
   { const H = await setup({}); H.S.nowPlaying = { playing: false };
     await H.T.handleQuery("what's playing", H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 0);
     assert.strictEqual(H.S.tts[0].text, "Nothing's playing right now."); ok('nothing playing → says so'); }
