@@ -67,6 +67,13 @@ const MUSIC_CALL = (tool, args) => [[5, { type: 'tool_call.start' }], [5, { type
 const NP = { playing: true, paused: false, title: 'Seal - Crazy (Official Music Video)', artist: 'Seal', track: 'Crazy', url: 'https://youtu.be/x',
   requested_by: 'smakus', elapsed: 73, duration: 212, up_next: ['Kiss From a Rose (Official Video)'] };
 
+// smakbot's /queue while NP plays: two songs queued after it.
+const QUEUE = { playing: true, paused: false, repeat: 'off',
+  now_playing: { title: NP.title, artist: 'Seal', track: 'Crazy', requested_by: 'smakus', elapsed: 73, duration: 212, remaining: 139 },
+  queue: { count: 2, duration: 517, ends_in: 656, unknown_durations: 0, songs: [
+    { position: 1, title: 'Kiss From a Rose (Official Video)', requested_by: 'Luna', duration: 288, starts_in: 139 },
+    { position: 2, title: 'Prayer for the Dying', requested_by: 'kenbeans', duration: 229, starts_in: 427 }] } };
+
 const textRig = async (env = {}) => {
   const H = boot({ TEXT_CHAT_CHANNELS: 'textbuffet', ...env }); await H.start();
   H.chan = (name = 'textbuffet') => ({ id: 'c-' + name, name, typing: 0, sendTyping() { this.typing++; return Promise.resolve(); },
@@ -109,4 +116,4 @@ const fakeDave = (c, { members = ['luna', 'u1'], stats = {}, status = 3 } = {}) 
 
 const voicecheck = async H => { H.T.client.emit('messageCreate', { content: '!luna voicecheck', member: null, channel: H.text, reply: async r => { H.S.replies.push(r); } }); await H.wait(10); return H.S.replies.at(-1); };
 
-module.exports = { assert, boot, ok, sse, BUILTIN, setup, TOOL, FILL, T, isFiller, fillersIn, reasoningDeltas, searchPhase, tavily, found, msg, searched, FAKE, wakeRig, bareRig, MUSIC_CALL, NP, textRig, TOP, MINE, IMG_CALL, PICS, SAY, inVoice, daveSetup, loudChunk, fakeDave, voicecheck };
+module.exports = { assert, boot, ok, sse, BUILTIN, setup, TOOL, FILL, T, isFiller, fillersIn, reasoningDeltas, searchPhase, tavily, found, msg, searched, FAKE, wakeRig, bareRig, MUSIC_CALL, NP, QUEUE, textRig, TOP, MINE, IMG_CALL, PICS, SAY, inVoice, daveSetup, loudChunk, fakeDave, voicecheck };

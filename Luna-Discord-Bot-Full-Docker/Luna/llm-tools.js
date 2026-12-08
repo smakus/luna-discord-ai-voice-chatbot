@@ -98,6 +98,20 @@ const TOP_TOOL = {
   run: () => 'The most played songs are not available right now.',
 };
 
+// What smakbot is playing and what's queued after it ("what's next?", "how
+// many songs are left?", "when does the music end?", "when is my song?").
+// tools-server.js replaces run() with one that asks smakbot's /queue.
+const QUEUE_TOOL = {
+  name: 'get_music_queue',
+  description: 'Look up what the music bot is playing and what is queued after it, without changing ' +
+    'anything: the current song and how much of it is left, how many songs are queued and how long ' +
+    'they last in total, each one\'s length, who asked for it and when it starts, and how long until ' +
+    'the music runs out. Use it when someone asks what\'s next, what\'s in the queue, how many songs ' +
+    'are left, how long the music will keep going, or when their song comes on.',
+  inputSchema: { type: 'object', properties: {} },
+  run: () => 'The music queue is not available right now.',
+};
+
 // Who asks smakbot for the most songs ("who requests the most songs?", "top 4
 // requesters"). index.js replaces run() with one that asks smakbot.
 const REQUESTERS_TOOL = {
@@ -159,12 +173,12 @@ const SAY_TOOL = {
   run: () => 'Said in the voice channel.',
 };
 
-const LLM_TOOLS = [...MUSIC_TOOLS, TOP_TOOL, REQUESTERS_TOOL, IMAGE_TOOL, LEAVE_TOOL, SAY_TOOL];
+const LLM_TOOLS = [...MUSIC_TOOLS, QUEUE_TOOL, TOP_TOOL, REQUESTERS_TOOL, IMAGE_TOOL, LEAVE_TOOL, SAY_TOOL];
 const LLM_TOOL_NAMES = new Set(LLM_TOOLS.map(t => t.name));
 // Which are offered where: leaving makes sense only by voice, saying
 // something in voice only from text.
-const VOICE_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, LEAVE_TOOL.name]);
-const TEXT_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, SAY_TOOL.name]);
+const VOICE_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, LEAVE_TOOL.name]);
+const TEXT_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, SAY_TOOL.name]);
 const MUSIC_TOOL_NAMES = new Set(MUSIC_TOOLS.map(t => t.name));
 
 // The smakbot command for a tool call: { text, summon }, or null.

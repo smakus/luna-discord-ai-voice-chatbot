@@ -13,12 +13,15 @@
 // ?user=, the songs one person asked for most, online or not: "what are my
 // top songs?" (topRequests, describeRequests) and list_top_songs with a
 // user (listRequestsForModel); and /top-requesters, who asks for the most
-// songs (the LLM's list_top_requesters tool).
+// songs (the LLM's list_top_requesters tool). And /queue, the player's whole
+// state — the current song, everything queued after it, and when the music
+// ends: the LLM's get_music_queue tool (queue, listQueueForModel), and the
+// "up next" in "what song is this?".
 //
-// createNowPlaying({ config, fetch, console }) → { enabled, get(guildId), describe(np), promptLine(np),
+// createNowPlaying({ config, fetch, console }) → { enabled, get(guildId), describe(np, q), promptLine(np),
 //   topSongs(count), describeTop(songs, count), listForModel(songs),
 //   topRequests(user, count), describeRequests(result, count), listRequestsForModel(result, said),
-//   topRequesters(count), listRequestersForModel(requesters) }.
+//   topRequesters(count), listRequestersForModel(requesters), queue(guildId), listQueueForModel(q) }.
 // get() resolves to smakbot's answer ({ playing, paused, title, artist, … })
 // or null when there is no URL, smakbot is down or slow — never throws. It is
 // asked on every question, so a short timeout and a moment's cache keep it
@@ -41,6 +44,12 @@ function songName(np) {
 
 // 73 → "1:13".
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+// 3930 → "1:05:30", 73 → "1:13".
+const longClock = s => s >= 3600
+  ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+  : clock(s);
+// How many songs of the queue get a line in get_music_queue's answer.
+const QUEUE_LINES = 15;
 
 function createNowPlaying({ config, fetch, console }) {
   const STATUS_URL = config.MUSIC_STATUS_URL;
@@ -74,14 +83,16 @@ function createNowPlaying({ config, fetch, console }) {
     return value;
   }
 
-  // The spoken/typed answer to "what song is this?".
-  function describe(np) {
+  // The spoken/typed answer to "what song is this?". q: /queue's answer, for
+  // what's up next (null: none said).
+  function describe(np, q = null) {
     if (!np) return "I can't tell what's playing right now — I can't reach the music bot.";
     if (!np.playing) return "Nothing's playing right now.";
     let text = `${np.paused ? "It's paused on" : 'This is'} ${songName(np)}`;
     if (np.requested_by) text += `, requested by ${np.requested_by}`;
     text += '.';
-    if (np.up_next?.length) text += ` Up next: ${cleanTitle(np.up_next[0])}.`;
+    const next = q?.queue?.songs?.[0]?.title;
+    if (next) text += ` Up next: ${cleanTitle(next)}.`;
     return text;
   }
 
@@ -202,8 +213,66 @@ function createNowPlaying({ config, fetch, console }) {
       (r.top_song ? `, most requested: ${cleanTitle(r.top_song)}` : '')).join('\n');
   }
 
+  // The player's whole state, from smakbot's /queue: { playing, paused, repeat,
+  // now_playing, queue: { count, duration, ends_in, unknown_durations, songs } },
+  // or null when there is no URL or smakbot can't be reached.
+  async function queue(guildId = '') {
+    if (!STATUS_URL) return null;
+    try {
+      const url = new URL('queue', STATUS_URL);
+      if (guildId) url.searchParams.set('guild', guildId);
+      const res = await fetch(url.href, { signal: AbortSignal.timeout(TIMEOUT_MS * 2) });
+      if (!res.ok) return null;
+      const q = await res.json();
+      return q && q.queue ? q : null;
+    } catch (err) {
+      console.warn(`[music] can't reach smakbot's queue (${err.message})`);
+      return null;
+    }
+  }
+
+  // What the LLM's get_music_queue tool answers it.
+  function listQueueForModel(q) {
+    if (!q) return 'The music bot could not be reached, so what is playing and queued is unknown. Say so.';
+    const { now_playing: now, queue: list } = q;
+    const lines = [];
+    if (now) {
+      let line = `${q.paused ? 'Paused on' : 'Now playing'}: ${cleanTitle(now.title)}`;
+      if (now.requested_by) line += `, requested by ${now.requested_by}`;
+      if (now.remaining != null && now.duration) line += ` (${longClock(now.remaining)} left of ${longClock(now.duration)})`;
+      lines.push(line + '.');
+    } else {
+      lines.push('Nothing is playing right now.');
+    }
+    if (!list.count) {
+      lines.push('Nothing is queued after it.');
+    } else {
+      let line = `${list.count} song${list.count === 1 ? '' : 's'} queued after it, ${longClock(list.duration)} in total`;
+      if (list.unknown_durations) line += ` (not counting ${list.unknown_durations} of unknown length, like live streams)`;
+      lines.push(line + '.');
+    }
+    if (q.repeat === 'queue') lines.push('The queue is on repeat, so the music will not run out.');
+    else if (q.repeat === 'song') lines.push('The current song is on repeat, so the music will not run out.');
+    else if (list.ends_in != null && (now || list.count)) {
+      lines.push(`The music runs out in ${list.unknown_durations ? 'at least ' : 'about '}${longClock(list.ends_in)}.`);
+    }
+    if (list.songs.length) {
+      lines.push('Queue, in order:');
+      for (const s of list.songs.slice(0, QUEUE_LINES)) {
+        const bits = [];
+        if (s.duration) bits.push(longClock(s.duration));
+        if (s.requested_by) bits.push(`requested by ${s.requested_by}`);
+        if (s.starts_in != null) bits.push(`starts in ${longClock(s.starts_in)}`);
+        lines.push(`${s.position}. ${cleanTitle(s.title)}${bits.length ? ` (${bits.join(', ')})` : ''}`);
+      }
+      if (list.count > QUEUE_LINES) lines.push(`…and ${list.count - QUEUE_LINES} more.`);
+    }
+    return lines.join('\n');
+  }
+
   return { enabled: !!STATUS_URL, get, describe, promptLine, topSongs, describeTop, listForModel,
-           topRequests, describeRequests, listRequestsForModel, topRequesters, listRequestersForModel };
+           topRequests, describeRequests, listRequestsForModel, topRequesters, listRequestersForModel,
+           queue, listQueueForModel };
 }
 
 module.exports = { createNowPlaying };
