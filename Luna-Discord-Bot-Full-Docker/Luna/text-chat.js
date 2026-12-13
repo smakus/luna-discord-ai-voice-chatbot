@@ -89,7 +89,7 @@ function createTextChat({ config, llm, console, botId, isReady, inChannels, send
     const userId = message.author?.id || 'text';
     console.log(`[text] ${name}: ${question}`);
 
-    const what = route(question, { voice: false });
+    const what = route(question, { voice: false, tools: config.LLM_TOOLS, log: line => console.log(`[text] ${line}`) });
     const guildId = message.guild?.id || '';
     // If smakbot then can't play what was asked (smakbot-replies.js): a reply to their message.
     const report = line => { console.log(`[text] ${line}`); reply(message, line).catch(() => {}); };
