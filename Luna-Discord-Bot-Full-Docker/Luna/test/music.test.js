@@ -57,11 +57,12 @@ const keepAlive = setInterval(() => {}, 1000);
     assert.strictEqual(cmd('can you play our top three hits?'), '!playtop 3');
     assert.strictEqual(cmd('play our top jams'), '!playtop 10');
     assert.strictEqual(cmd('play my 5 most played jams'), '!playtop 5');
-    assert.strictEqual(cmd('play greatest hits'), '!play greatest hits');
+    // Not !playtop, and not a search either: they need picking, so the LLM (see the "need picking" tests).
+    for (const q of ['play greatest hits', 'play the top 10 songs of 1985']) assert.strictEqual(cmd(q), null, q);
     for (const q of ['pause.', 'pause the music', 'can you pause the song for a sec?']) assert.strictEqual(cmd(q), '!pause', q);
     for (const q of ['resume', 'unpause', 'un-pause the music', 'keep playing']) assert.strictEqual(cmd(q), '!resume', q);
     for (const q of ['pause for effect when you tell the joke', 'resume where we left off in the story']) assert.strictEqual(cmd(q), null, q);
-    for (const q of ['play top of the world', 'play favorites', 'play the top 10 songs of 1985']) assert.strictEqual(cmd(q), '!play ' + q.slice(5), q);
+    for (const q of ['play top of the world', 'play favorites']) assert.strictEqual(cmd(q), '!play ' + q.slice(5), q);
     for (const q of ['do you play guitar?', "let's play a game", 'can you play?', 'can you stop talking']) assert.strictEqual(cmd(q), null, q);
     for (const q of ['can you leave?', 'could you please head out', 'you can go now, thanks']) assert.ok(H.T.LEAVE_RE.test(H.T.stripPoliteness(q)), q);
     assert.ok(!H.T.LEAVE_RE.test(H.T.stripPoliteness('can you leave a note?')));
@@ -246,6 +247,35 @@ const keepAlive = setInterval(() => {}, 1000);
     await H.T.handleQuery('is Tom Sawyer in our top ten?', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(100);
     assert.ok(H.S.llmRequests[0].integrations.some(i => i.id === 'mcp/luna' && i.allowed_tools.includes('list_top_songs')));
     ok('LLM tool list_top_songs: offered, answers the model with the list from smakbot, plays nothing ("is Tom Sawyer in our top ten?")'); }
+  console.log('"play" requests that need picking go to the LLM');
+  { const H = await setup({}); const logs = []; const r = (q, o = {}) => H.T.route(q, { voice: true, log: l => logs.push(l), ...o });
+    for (const q of ["play Depeche Mode's top 3 hits", "can you play Depeche Mode's top three hits?", 'play some Depeche Mode songs',
+      'play a few songs by Toto', 'play songs by Toto', 'play songs like Radiohead', 'play something like this', "play Madonna's biggest hits",
+      'play the best Queen songs', 'play a random song by the Beatles', 'play 5 chill songs', 'play anything by Prince', "play Queen's Greatest Hits"])
+      assert.strictEqual(r(q).type, 'ask', q);
+    // Titles that look a bit like requests stay plain searches.
+    for (const [q, want] of [['play Songs for the Deaf', '!play Songs for the Deaf'], ['play Songs in the Key of Life', '!play Songs in the Key of Life'],
+      ['play Three Little Birds', '!play Three Little Birds'], ['play 99 Luftballons', '!play 99 Luftballons'], ['play Best of You', '!play Best of You'],
+      ['play Top of the World', '!play Top of the World'], ['play Silly Love Songs by Wings', '!play Silly Love Songs by Wings'],
+      ['play Songs from the Big Chair', '!play Songs from the Big Chair'], ['play Something by the Beatles', '!play Something by the Beatles'],
+      ['play Best Song Ever', '!play Best Song Ever'], ['play Some Nights', '!play Some Nights'], ['play the top 10', '!playtop 10'],
+      ['play our top three hits', '!playtop 3']])
+      assert.strictEqual(r(q).command?.text, want, q);
+    assert.ok(logs.some(l => l.includes(`[play-route] LLM picks: "play Depeche Mode's top 3 hits" (matched "top 3 hits")`)), 'reroute logged');
+    assert.ok(logs.some(l => l.includes('[play-route] shortcut: "Songs for the Deaf"')), 'shortcut logged');
+    // Without the music tools the LLM couldn't play anything: a plain search, as before.
+    assert.strictEqual(r("play Depeche Mode's top 3 hits", { tools: false }).command?.text, "!play Depeche Mode's top 3 hits");
+    assert.ok(logs.some(l => /\[play-route\] shortcut: "Depeche Mode's top 3 hits" \(would have been the LLM, matched "top 3 hits", but LLM_TOOLS is off\)/.test(l)));
+    ok('"play Depeche Mode\'s top 3 hits", "some … songs", "songs by/like …" → the LLM; "Songs for the Deaf", "Three Little Birds", "Best of You" … stay searches; both logged; LLM_TOOLS off → search'); }
+  { const H = await setup({ LLM_TOOLS: 'true' }); H.S.llmRequests.length = 0;
+    H.S.llmScript = [...MUSIC_CALL('play_music', { query: 'Depeche Mode Enjoy the Silence' }), ...MUSIC_CALL('play_music', { query: 'Depeche Mode Personal Jesus' }),
+      ...MUSIC_CALL('play_music', { query: 'Depeche Mode Just Can\'t Get Enough' }), ...sse('Queued three Depeche Mode classics.')];
+    await H.T.handleQuery("play Depeche Mode's top 3 hits", H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(300);
+    assert.strictEqual(H.S.llmRequests.length, 1, 'asked the LLM');
+    assert.ok(H.S.logs.some(l => l.includes(`[u1] [play-route] LLM picks: "play Depeche Mode's top 3 hits"`)), H.S.logs.filter(l => /play-route/.test(l)).join(' | '));
+    assert.ok(!H.S.sends.includes("!play Depeche Mode's top 3 hits"), 'not searched as words');
+    for (const q of ['Enjoy the Silence', 'Personal Jesus', "Just Can't Get Enough"]) assert.ok(H.S.sends.includes(`!play Depeche Mode ${q}`), H.S.sends.join(' | '));
+    ok('"play Depeche Mode\'s top 3 hits" by voice → the LLM picks → three !play commands, not a search for the words'); }
   console.log("one person's top songs (smakbot request history)");
   { const H = await setup({}); const r = q => JSON.stringify(H.T.route(q, { voice: true }));
     assert.strictEqual(r('what are my top songs?'), '{"type":"top-songs","count":5,"mine":true}');

@@ -9,6 +9,7 @@
 //     { type: 'now-playing' }      "what song is this?" (answered from smakbot)
 //     { type: 'top-songs', count } "what are our top songs?" (read from smakbot, not played)
 //     { type: 'ask' }              everything else: the LLM answers
+//                                  (including "play X's top 3 hits", see SONG_PICKING_RE)
 //
 // A smakbot command, whether from a fixed command here or from the LLM's
 // music tools (llm-tools.js), is { text, summon, ack }: the message to post,
@@ -123,7 +124,8 @@ function stripPoliteness(text) {
 const bare = question => stripPoliteness(stripWakeWord(question));
 
 // Returns { build, ack, summon, arg } or null.
-function extractSmakbotCommand(question) {
+// picking: let "play X's top 3 hits" through as a plain search anyway.
+function extractSmakbotCommand(question, { picking = false } = {}) {
   const after = bare(question);
 
   for (const cmd of SMAKBOT_COMMANDS) {
@@ -142,10 +144,50 @@ function extractSmakbotCommand(question) {
     // A bare "play" with nothing after it is a conversational fragment, not a
     // command — fall through and let the LLM have it.
     if (cmd.requiresArg && !arg) continue;
+    // "play Depeche Mode's top 3 hits": for the LLM, not a search (see SONG_PICKING_RE).
+    if (cmd.name === 'play' && !picking && SONG_PICKING_RE.test(arg)) continue;
 
     return { ...cmd, arg };
   }
   return null;
+}
+
+// ─── "Play" requests that need picking ────────────────────────────────────────
+//
+// "play Depeche Mode's top 3 hits", "play some Queen songs", "play songs like
+// Radiohead": not one thing to search for, so not the "play" shortcut
+// (smakbot would search YouTube for those exact words). These go to the LLM,
+// which picks the songs and calls play_music once for each.
+//
+// What marks a request rather than a title: a number, a quantity or a
+// superlative in front of a plural music word ("3 hits", "some songs",
+// "biggest hits"), or "songs by/like". Titles mostly use the word bare —
+// "Songs for the Deaf", "Songs in the Key of Life", "Three Little Birds",
+// "Best of You", "Top of the World", "Silly Love Songs" all stay shortcuts.
+// When it's wrong the cost is usually small: a title sent to the LLM still
+// gets played ("Queen's Greatest Hits" → the LLM plays the album or the
+// hits), just about a second later. Every play is logged as [play-route]
+// either way, to see how this does with real requests.
+const MUSIC_WORDS = '(?:songs|hits|tracks|tunes|jams|bangers|singles)';
+const PICK_LEAD = `(?:${NUMBER}|a\\s+few|a\\s+couple(?:\\s+of)?|some|several|more|top|best|greatest|biggest|most\\s+(?:popular|famous)|popular|famous)`;
+const SONG_PICKING_RE = new RegExp(
+  // "top 3 hits", "some Depeche Mode songs", "Madonna's biggest hits" (up to 4 words between)
+  `\\b${PICK_LEAD}(?:\\s+[\\w'’.&-]+){0,4}?\\s+${MUSIC_WORDS}\\b` +
+  // "Depeche Mode's top 3", "the best 5"
+  `|\\b(?:top|best)\\s+(?:${NUMBER})\\b` +
+  // "songs by Toto", "some music like Radiohead", "something like this" — at
+  // the start or after a determiner, so "Love Songs by Kaskade" stays a title
+  `|(?:^|\\b(?:some|any|more|other|good|the)\\s+)(?:${MUSIC_WORDS}|music|stuff)\\s+(?:by|like)\\b|^anything\\s+by\\b|\\bsomething\\s+like\\b` +
+  // "a song by Toto", "another track like this"
+  `|\\b(?:a|any|another|one)\\s+(?:[\\w'’-]+\\s+){0,2}?(?:song|track|tune)\\s+(?:by|like)\\b`, 'i');
+
+// The bit that needs picking, if this is a "play …" that does; else null.
+// "play the top 10" is smakbot's own !playtop, not this.
+function songPickingMatch(question) {
+  const after = bare(question);
+  if (SMAKBOT_COMMANDS.find(c => c.name === 'playtop').pattern.test(after)) return null;
+  const m = after.match(SMAKBOT_COMMANDS.find(c => c.name === 'play').pattern);
+  return m ? (m[1].match(SONG_PICKING_RE)?.[0] ?? null) : null;
 }
 
 // ─── Leaving ──────────────────────────────────────────────────────────────────
@@ -197,8 +239,17 @@ function topSongsQuestion(question) {
 
 // ─── Routing ──────────────────────────────────────────────────────────────────
 
-function route(question, { voice }) {
-  const cmd = extractSmakbotCommand(question);
+// tools: whether the LLM has the music tools (LLM_TOOLS). Without them it
+// couldn't play anything, so "play X's top 3 hits" stays a plain search.
+// log: where the [play-route] lines go (the caller's console).
+function route(question, { voice, tools = true, log = console.log }) {
+  const picking = songPickingMatch(question);
+  if (picking && tools) {
+    log(`[play-route] LLM picks: "${bare(question)}" (matched "${picking}")`);
+    return { type: 'ask' };
+  }
+  const cmd = picking ? extractSmakbotCommand(question, { picking: true }) : extractSmakbotCommand(question);
+  if (cmd?.name === 'play') log(`[play-route] shortcut: "${cmd.arg}"${picking ? ` (would have been the LLM, matched "${picking}", but LLM_TOOLS is off)` : ''}`);
   // fixedAck: the ack doesn't name what was asked for ("Skipping."), so it's
   // worth keeping rendered; "Okay, playing <song>." isn't.
   // queuedAck: what she says instead when music is already playing
@@ -254,6 +305,6 @@ async function sendSmakbotCommand(channel, command, { musicBotPresent = false, c
 }
 
 module.exports = {
-  route, musicAck, toolCommand, sendSmakbotCommand, extractSmakbotCommand, stripPoliteness, isSayRequest,
+  route, musicAck, toolCommand, songPickingMatch, sendSmakbotCommand, extractSmakbotCommand, stripPoliteness, isSayRequest,
   LEAVE_RE, LEAVE_PHRASES,
 };

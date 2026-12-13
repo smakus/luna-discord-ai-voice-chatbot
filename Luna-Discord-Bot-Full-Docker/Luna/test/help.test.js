@@ -52,8 +52,7 @@ describe('what the help says about routing is true', () => {
                             ['can you play Crazy by Seal', '!play Crazy by Seal'], ['please skip', '!skip']]) {
       assert.strictEqual(r(q).command?.text, cmd, q);
     }
-    assert.strictEqual(r('play the top 4 tracks by Toto').command.text, '!play the top 4 tracks by Toto',
-      'the 💡 tip: "play the top 4 tracks by Toto" is one search for those exact words');
+    assert.strictEqual(r('play Songs for the Deaf').command.text, '!play Songs for the Deaf', 'the 💡 tip: "play" + an album name → smakbot');
   });
   it('2. answered instantly: what song is this, our / my top songs, you can go now, bye', () => {
     assert.strictEqual(r('what song is this?').type, 'now-playing');
@@ -64,6 +63,7 @@ describe('what the help says about routing is true', () => {
   });
   it('3. the AI: every "thinking" example in the help', () => {
     for (const q of ["what's the weather tomorrow?", 'tell me a joke', 'search for the top 4 tracks by Toto and queue them',
+      'play the top 4 tracks by Toto', 'play some songs like Radiohead',
       'put on something chill', 'queue up three Ray Charles songs', 'who requests the most songs?',
       "what are kenbeans' top songs?", 'show me a picture of a capybara']) {
       assert.strictEqual(r(q).type, 'ask', q);

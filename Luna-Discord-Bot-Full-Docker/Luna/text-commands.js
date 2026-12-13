@@ -54,12 +54,12 @@ function helpMessages(command) {
       '**🧠 3. Luna thinks** — the AI, a few seconds (she tells you when she\'s searching the web)',
       'Everything else, for example:',
       '• questions: *what\'s the weather tomorrow?* · *tell me a joke*',
-      '• smart music: *search for the top 4 tracks by Toto and queue them* · *put on something chill* · *queue up three Ray Charles songs*',
+      '• smart music: *play the top 4 tracks by Toto* · *play some songs like Radiohead* · *put on something chill* · *queue up three Ray Charles songs*',
       '• *who requests the most songs?* · *what are kenbeans\' top songs?*',
       '• *show me a picture of a capybara* (posted in the text chat)',
       '• typed only: *Luna, say hello in Chinese in the voice channel*',
       '',
-      '💡 **Want several songs or a smart pick? Don\'t start with "play."** "Play the top 4 tracks by Toto" goes to smakbot as one search for those exact words.',
+      '💡 **"Play" + a song or album name goes straight to smakbot.** Asking for several songs ("top 4 tracks", "some songs", "songs like …") goes to the AI to pick them. If she gets it wrong, say "search for … and queue them".',
     ].join('\n'),
   ];
 }
