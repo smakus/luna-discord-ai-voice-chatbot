@@ -170,6 +170,16 @@ describe('confirmWake', () => {
     assert.deepStrictEqual(v.confirmWake("Hey Luna, what's Luna's favorite food?", { detected: true }), { accepted: true, query: "what's Luna's favorite food?" });
     assert.strictEqual(v.WAKE_PHRASE_RE.test("hey Luna's here"), false);
   });
+  it('"hey Lyn" / "hey Lynna" / "hey Linda" (Whisper\'s repeat mishearings) count as "hey Luna", only after a greeting', () => {
+    assert.deepStrictEqual(v.confirmWake('Hey Linda, what time is it?', { candidate: true }), { accepted: true, query: 'what time is it?' });
+    assert.deepStrictEqual(v.confirmWake('Hey Lyn, skip this song.', { candidate: true }), { accepted: true, query: 'skip this song.' });
+    assert.deepStrictEqual(v.confirmWake('Hi Lynna. Play some jazz.', { detected: true }), { accepted: true, query: 'Play some jazz.' });
+    assert.deepStrictEqual(v.confirmWake('So anyway, okay Linda, what is the weather?', { detected: true }), { accepted: true, query: 'what is the weather?' });
+    assert.strictEqual(v.isBareWake('Hey Lyn.'), true);
+    for (const t of ['Linda, can you pass that?', 'Lyn is coming over', 'hey Lynda', 'hey Lynnette', "hey Linda's car"]) {
+      assert.strictEqual(v.WAKE_RE.test(t), false, t); assert.strictEqual(v.WAKE_PHRASE_RE.test(t), false, t);
+    }
+  });
   it('"Eluna" / "Aluna" (Whisper running "hey Luna" together) count as "hey Luna"', () => {
     assert.deepStrictEqual(v.confirmWake('Eluna, are the lights on?', { candidate: true }), { accepted: true, query: 'are the lights on?' });
     assert.deepStrictEqual(v.confirmWake('Aluna, play some jazz.', {}), { accepted: true, query: 'play some jazz.' });
