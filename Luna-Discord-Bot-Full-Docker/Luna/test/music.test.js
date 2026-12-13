@@ -253,14 +253,12 @@ const keepAlive = setInterval(() => {}, 1000);
       'play a few songs by Toto', 'play songs by Toto', 'play songs like Radiohead', 'play something like this', "play Madonna's biggest hits",
       'play the best Queen songs', 'play a random song by the Beatles', 'play 5 chill songs', 'play anything by Prince', "play Queen's Greatest Hits"])
       assert.strictEqual(r(q).type, 'ask', q);
-    // Titles that look a bit like requests stay plain searches.
-    for (const [q, want] of [['play Songs for the Deaf', '!play Songs for the Deaf'], ['play Songs in the Key of Life', '!play Songs in the Key of Life'],
-      ['play Three Little Birds', '!play Three Little Birds'], ['play 99 Luftballons', '!play 99 Luftballons'], ['play Best of You', '!play Best of You'],
-      ['play Top of the World', '!play Top of the World'], ['play Silly Love Songs by Wings', '!play Silly Love Songs by Wings'],
-      ['play Songs from the Big Chair', '!play Songs from the Big Chair'], ['play Something by the Beatles', '!play Something by the Beatles'],
-      ['play Best Song Ever', '!play Best Song Ever'], ['play Some Nights', '!play Some Nights'], ['play the top 10', '!playtop 10'],
-      ['play our top three hits', '!playtop 3']])
-      assert.strictEqual(r(q).command?.text, want, q);
+    // Titles that look a bit like requests stay plain searches; "play the top 10" stays !playtop.
+    for (const title of ['Songs for the Deaf', 'Songs in the Key of Life', 'Songs from the Big Chair', 'Three Little Birds', '99 Luftballons',
+      'Best of You', 'Top of the World', 'Best Song Ever', 'Some Nights', 'Something by the Beatles', 'Silly Love Songs by Wings'])
+      assert.strictEqual(r(`play ${title}`).command?.text, `!play ${title}`, title);
+    assert.strictEqual(r('play the top 10').command?.text, '!playtop 10');
+    assert.strictEqual(r('play our top three hits').command?.text, '!playtop 3');
     assert.ok(logs.some(l => l.includes(`[play-route] LLM picks: "play Depeche Mode's top 3 hits" (matched "top 3 hits")`)), 'reroute logged');
     assert.ok(logs.some(l => l.includes('[play-route] shortcut: "Songs for the Deaf"')), 'shortcut logged');
     // Without the music tools the LLM couldn't play anything: a plain search, as before.
