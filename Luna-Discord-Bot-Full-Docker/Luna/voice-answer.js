@@ -461,7 +461,7 @@ function createVoiceAnswerer({ config, console, llm, playback, session, whisper,
   }
 
   async function handleQuery(query, connection, channel, t0 = Date.now(), userId = 'unknown') {
-    const what = route(query, { voice: true, tools: config.LLM_TOOLS, log: line => console.log(`[${userId}] ${line}`) });
+    const what = route(query, { voice: true, tools: config.LLM_TOOLS, log: line => console.log(`[${nameOf(userId)}] ${line}`) });
     if (await answerFixed(what, { connection, channel, userId })) return;
 
     // Supersede only this speaker's own pending response. Anyone else's queued

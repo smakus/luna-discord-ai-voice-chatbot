@@ -138,6 +138,10 @@ function extractSmakbotCommand(question, { picking = false } = {}) {
           .trim()
           .replace(/[,.!?]+$/, '')
           .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, '')  // strip surrounding quote characters, incl. curly quotes
+          // and double quotes inside: 'the song "Maneater" by Hollow Notes' was
+          // searched as 'Maneater" by Hollow Notes' (apostrophes stay: "We're")
+          .replace(/["“”`]/g, '')
+          .replace(/[,.!?]+$/, '')                   // 'play "Stairway to Heaven."': the period was inside the quotes
           .trim()
       : null;
 
@@ -178,6 +182,9 @@ const SONG_PICKING_RE = new RegExp(
   // "songs by Toto", "some music like Radiohead", "something like this" — at
   // the start or after a determiner, so "Love Songs by Kaskade" stays a title
   `|(?:^|\\b(?:some|any|more|other|good|the)\\s+)(?:${MUSIC_WORDS}|music|stuff)\\s+(?:by|like)\\b|^anything\\s+by\\b|\\bsomething\\s+like\\b` +
+  // one song, picked: "John Fogerty's number one hit", "Toto's biggest hit",
+  // "their most famous song" ("Best Song Ever" stays a title: no bare "best")
+  `|(?:#\\s?1|\\b(?:number\\s+(?:one|1)|no\\.?\\s?1|biggest|greatest|most\\s+(?:popular|famous|played)|best[\\s-]known|best[\\s-]selling))\\s+(?:hit|song|track|single)\\b` +
   // "a song by Toto", "another track like this"
   `|\\b(?:a|any|another|one)\\s+(?:[\\w'’-]+\\s+){0,2}?(?:song|track|tune)\\s+(?:by|like)\\b`, 'i');
 
