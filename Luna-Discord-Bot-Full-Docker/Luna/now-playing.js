@@ -21,7 +21,8 @@
 // createNowPlaying({ config, fetch, console }) → { enabled, get(guildId), describe(np, q), promptLine(np),
 //   topSongs(count), describeTop(songs, count), listForModel(songs),
 //   topRequests(user, count), describeRequests(result, count), listRequestsForModel(result, said),
-//   topRequesters(count), listRequestersForModel(requesters), queue(guildId), listQueueForModel(q) }.
+//   topRequesters(count), listRequestersForModel(requesters), queue(guildId), listQueueForModel(q),
+//   findInQueue(q, position, title) }.
 // get() resolves to smakbot's answer ({ playing, paused, title, artist, … })
 // or null when there is no URL, smakbot is down or slow — never throws. It is
 // asked on every question, so a short timeout and a moment's cache keep it
@@ -48,8 +49,10 @@ const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 const longClock = s => s >= 3600
   ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`
   : clock(s);
-// How many songs of the queue get a line in get_music_queue's answer.
-const QUEUE_LINES = 15;
+// How many songs of the queue get a line in get_music_queue's answer: all
+// that smakbot's /queue lists (its QUEUE_LIST_MAX), so the LLM can pick songs
+// to remove from anywhere in it.
+const QUEUE_LINES = 50;
 
 function createNowPlaying({ config, fetch, console }) {
   const STATUS_URL = config.MUSIC_STATUS_URL;
@@ -231,6 +234,22 @@ function createNowPlaying({ config, fetch, console }) {
     }
   }
 
+  // The song the LLM meant by "number 4, Kiss From a Rose", in the queue as
+  // it is now: the queue moves up one place each time a song ends, and each
+  // removal moves up the songs after it. The title at that number if it's
+  // still there, else the same title nearest to that number; null if it's
+  // gone. → { position, title } (smakbot's numbering, from 1)
+  function findInQueue(q, position, title) {
+    const norm = t => cleanTitle(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const want = norm(title);
+    if (!q || !want) return null;
+    const same = t => { const n = norm(t); return n === want || (Math.min(n.length, want.length) >= 4 && (n.includes(want) || want.includes(n))); };
+    const hits = q.queue.songs.filter(s => same(s.title));
+    if (!hits.length) return null;
+    const best = hits.reduce((a, b) => Math.abs(b.position - position) < Math.abs(a.position - position) ? b : a);
+    return { position: best.position, title: cleanTitle(best.title) };
+  }
+
   // What the LLM's get_music_queue tool answers it.
   function listQueueForModel(q) {
     if (!q) return 'The music bot could not be reached, so what is playing and queued is unknown. Say so.';
@@ -258,21 +277,22 @@ function createNowPlaying({ config, fetch, console }) {
     }
     if (list.songs.length) {
       lines.push('Queue, in order:');
-      for (const s of list.songs.slice(0, QUEUE_LINES)) {
+      const shown = list.songs.slice(0, QUEUE_LINES);
+      for (const s of shown) {
         const bits = [];
         if (s.duration) bits.push(longClock(s.duration));
         if (s.requested_by) bits.push(`requested by ${s.requested_by}`);
         if (s.starts_in != null) bits.push(`starts in ${longClock(s.starts_in)}`);
         lines.push(`${s.position}. ${cleanTitle(s.title)}${bits.length ? ` (${bits.join(', ')})` : ''}`);
       }
-      if (list.count > QUEUE_LINES) lines.push(`…and ${list.count - QUEUE_LINES} more.`);
+      if (list.count > shown.length) lines.push(`…and ${list.count - shown.length} more.`);
     }
     return lines.join('\n');
   }
 
   return { enabled: !!STATUS_URL, get, describe, promptLine, topSongs, describeTop, listForModel,
            topRequests, describeRequests, listRequestsForModel, topRequesters, listRequestersForModel,
-           queue, listQueueForModel };
+           queue, listQueueForModel, findInQueue };
 }
 
 module.exports = { createNowPlaying };

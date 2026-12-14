@@ -37,6 +37,16 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
     // Asks smakbot what's playing and queued, in the voice session's server.
     get_music_queue: async () => nowPlaying.listQueueForModel(
       await nowPlaying.queue(session.channel?.guild?.id || '')),
+    // Tells the model whether that song is still in the queue; the answer's
+    // onTool handler removes it (actions.js), finding it again the same way.
+    remove_from_queue: async ({ position, title }) => {
+      const q = await nowPlaying.queue(session.channel?.guild?.id || '');
+      if (!q) return 'The music bot could not be reached, so nothing was removed. Say so.';
+      const found = nowPlaying.findInQueue(q, Number(position), title);
+      return found
+        ? `Removing "${found.title}" (number ${found.position} in the queue).`
+        : `"${title}" is not in the queue (any more), so nothing was removed. Say so.`;
+    },
     // Asks smakbot who requests the most.
     list_top_requesters: async ({ count }) => nowPlaying.listRequestersForModel(
       await nowPlaying.topRequesters(between(count, 1, 50, 5))),
