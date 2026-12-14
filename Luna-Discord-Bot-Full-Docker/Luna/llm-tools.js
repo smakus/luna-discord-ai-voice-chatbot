@@ -13,7 +13,7 @@
 // smakbotCommandFor(), or leaving once her goodbye has played.
 //
 // smakbot: !play queues after the current song when music is playing, so
-// there is no separate queue tool.
+// there is no separate "add to queue" tool.
 
 const MUSIC_TOOLS = [
   {
@@ -73,6 +73,26 @@ const MUSIC_TOOLS = [
       'not for when someone wants you to stop talking.',
     inputSchema: { type: 'object', properties: {} },
     run: () => 'Stopped the music.',
+  },
+  {
+    // Not a fixed smakbot command: positions shift as songs finish, so Luna
+    // finds the song in the queue again just before removing it (actions.js).
+    name: 'remove_from_queue',
+    description: 'Remove one song from the music bot\'s queue (not the song playing now: skip_song does ' +
+      'that). Call get_music_queue first to see the numbered queue, then call this once for each song ' +
+      'to remove, with its number and title as the queue listed them. Use it when someone asks to ' +
+      'remove, take out, drop or delete songs from the queue: "remove number 3", "take the Nickelback ' +
+      'songs out", "drop everything kenbeans added", "remove the duplicates", "get rid of the two longest ' +
+      'ones". You choose which songs match what they asked for.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        position: { type: 'integer', minimum: 1, description: 'The song\'s number in the queue, as get_music_queue listed it' },
+        title: { type: 'string', description: 'The song\'s title, as get_music_queue listed it' },
+      },
+      required: ['position', 'title'],
+    },
+    run: () => 'The music queue is not available right now, so nothing was removed. Say so.',
   },
 ];
 

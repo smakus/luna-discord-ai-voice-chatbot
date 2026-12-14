@@ -11,6 +11,7 @@
 //   - no play counts yet (!playtop) → "smakbot doesn't have any most-played
 //                          songs yet."
 //   - anything else      → "smakbot couldn't play that: <its message>."
+//                          ("remove that" for a !remove: no permission, say)
 // A reply that isn't an error means it worked. No reply within timeoutMs:
 // assumed fine, forgotten. Each failure is reported on its own.
 //
@@ -78,7 +79,7 @@ function createSmakbotReplies({ console, isSmakbot, resend, timeoutMs = 30000 })
     if (NOT_FOUND.test(text)) say = what ? `Sorry, smakbot couldn't find ${what}.` : "Sorry, smakbot couldn't find that.";
     else if (NO_TOP.test(text)) say = "smakbot doesn't have any most-played songs yet.";
     else if (NOT_IN_VOICE.test(text)) say = "smakbot isn't in the voice channel, and I couldn't bring it in.";
-    else say = `smakbot couldn't play that: ${text.replace(/^error\s*/i, '').replace(/\s+/g, ' ').slice(0, 200)}`;
+    else say = `smakbot couldn't ${/^!remove\b/i.test(entry.command.text) ? 'remove' : 'play'} that: ${text.replace(/^error\s*/i, '').replace(/\s+/g, ' ').slice(0, 200)}`;
     entry.report(say);
     return true;
   }

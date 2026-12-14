@@ -56,6 +56,12 @@ describe('smakbot replies', () => {
     assert.deepStrictEqual(R.said, ["smakbot doesn't have any most-played songs yet.",
       "smakbot couldn't play that: Song cannot be played due to length. (14400s > 1800s)"]);
   });
+  it('a !remove that fails (no permission) → "smakbot couldn\'t remove that: …"', () => {
+    const R = rig();
+    R.track('m1', '!remove 3');
+    R.error('m1', 'You do not have the permission to remove that entry from the queue.');
+    assert.deepStrictEqual(R.said, ["smakbot couldn't remove that: You do not have the permission to remove that entry from the queue."]);
+  });
   it('replies to other messages, from other bots or people, are not ours', () => {
     const R = rig();
     R.track('m1', '!play x');

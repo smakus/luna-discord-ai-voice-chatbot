@@ -186,7 +186,7 @@ function leaveOnRequest(userId) {
 async function sendSmakbotCommand(channel, command, requesterId = null, report = null) {
   const musicBotPresent = !!session.channel?.members?.some(m => m.user.username.toLowerCase().includes('smakbot'));
   const sent = await postSmakbotCommand(channel, command, { musicBotPresent, console, requesterId });
-  if (report && /^!play/.test(command.text)) smakbotReplies.track(sent, { channel, command: { ...command, text: sent?.content || command.text }, report });
+  if (report && /^!(?:play|remove)\b/.test(command.text)) smakbotReplies.track(sent, { channel, command: { ...command, text: sent?.content || command.text }, report });
   return sent;
 }
 

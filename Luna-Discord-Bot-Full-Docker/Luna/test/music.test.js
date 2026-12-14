@@ -6,7 +6,7 @@ const keepAlive = setInterval(() => {}, 1000);
 (async () => {
   console.log('music tools (LLM → smakbot)');
   { const H = await setup({ LLM_TOOLS: 'true' });
-    assert.ok(H.S.logs.some(l => /\[tools\] play_music, play_top_songs, skip_song, pause_music, resume_music, stop_music, get_music_queue, list_top_songs, list_top_requesters, post_image, leave_channel, say_in_voice offered to the LLM as mcp\/luna/.test(l)) && H.S.mcpPort === 8895);
+    assert.ok(H.S.logs.some(l => /\[tools\] play_music, play_top_songs, skip_song, pause_music, resume_music, stop_music, remove_from_queue, get_music_queue, list_top_songs, list_top_requesters, post_image, leave_channel, say_in_voice offered to the LLM as mcp\/luna/.test(l)) && H.S.mcpPort === 8895);
     H.S.llmRequests.length = 0; H.S.llmScript = [...sse('Sure thing!'), ...MUSIC_CALL('play_music', { query: 'chill lo-fi' }), ...sse('Coming right up.')];
     await H.T.handleQuery('put on something chill', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(200);
     assert.deepStrictEqual(H.S.llmRequests[0].integrations.map(i => i.id || i.server_label), ['tavily', 'mcp/luna'], 'search and the music tools');
@@ -171,13 +171,47 @@ const keepAlive = setInterval(() => {}, 1000);
     const many = Array.from({ length: 20 }, (_, i) => ({ position: i + 1, title: `Song ${i + 1}`, requested_by: null, duration: 3700, starts_in: null }));
     H.S.queue = { ...QUEUE, queue: { count: 60, duration: 222000, ends_in: 222139, unknown_durations: 2, songs: many } };
     const long = await call(); assert.match(long, /60 songs queued after it, 61:40:00 in total \(not counting 2 of unknown length/);
-    assert.match(long, /runs out in at least 61:42:19/); assert.match(long, /15\. Song 15 \(1:01:40\)\n…and 45 more\.$/);
+    assert.match(long, /runs out in at least 61:42:19/); assert.match(long, /20\. Song 20 \(1:01:40\)\n…and 40 more\.$/);
     H.S.queue = undefined; assert.strictEqual(await call(), 'Nothing is playing right now.\nNothing is queued after it.');
     H.S.musicDown = true; assert.match(await call(), /could not be reached/);
     H.S.musicDown = false; H.S.llmRequests.length = 0; H.S.llmScript = sse('Two more songs, about eleven minutes.');
     await H.T.handleQuery('how long until the music ends?', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(100);
     assert.ok(H.S.llmRequests[0].integrations.some(i => i.id === 'mcp/luna' && i.allowed_tools.includes('get_music_queue')));
     ok('LLM tool get_music_queue: offered, answers with now playing, count, total, when the music ends and the queue in order; repeat, long queues, empty and unreachable said plainly'); }
+
+  console.log('removing songs from the queue');
+  { const H = await setup({ LLM_TOOLS: 'true' });
+    const song = (position, title, by) => ({ position, title, requested_by: by, duration: 200, starts_in: null });
+    const SONGS = [song(1, 'Kiss From a Rose (Official Video)', 'Luna'), song(2, 'Photograph - Nickelback', 'kenbeans'),
+                   song(3, 'Prayer for the Dying', 'smakus'), song(4, 'How You Remind Me - Nickelback', 'kenbeans')];
+    // smakbot's queue as it would be after the !remove commands sent so far.
+    const queueNow = () => { const songs = SONGS.slice();
+      for (const m of H.S.sends) { const n = /^!remove (\d+)$/.exec(m); if (n) songs.splice(Number(n[1]) - 1, 1); }
+      const list = songs.map((s, i) => ({ ...s, position: i + 1 }));
+      return { ...QUEUE, queue: { ...QUEUE.queue, count: list.length, songs: list } }; };
+    Object.defineProperty(H.S, 'queue', { get: queueNow, configurable: true });
+    const { Readable } = require('stream');
+    const call = async args => { const res = { status: 0, body: '', writeHead(s) { this.status = s; return this; }, end(b = '') { this.body = b; return this; } };
+      const req = Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'remove_from_queue', arguments: args } })]);
+      req.url = '/mcp'; req.method = 'POST'; await H.S.mcpHandler(req, res); return JSON.parse(res.body).result.content[0].text; };
+    assert.strictEqual(await call({ position: 2, title: 'Photograph - Nickelback' }), 'Removing "Photograph - Nickelback" (number 2 in the queue).');
+    assert.strictEqual(await call({ position: 2, title: 'Prayer for the Dying' }), 'Removing "Prayer for the Dying" (number 3 in the queue).', 'moved: found by title');
+    assert.match(await call({ position: 1, title: 'Bohemian Rhapsody' }), /^"Bohemian Rhapsody" is not in the queue \(any more\), so nothing was removed\. Say so\.$/);
+    assert.deepStrictEqual(H.S.sends, [], 'the tool answer alone removes nothing');
+    // "remove the Nickelback songs": two calls; the second song has moved up by the time it's removed.
+    H.S.llmScript = [...MUSIC_CALL('get_music_queue', {}), ...MUSIC_CALL('remove_from_queue', { position: 2, title: 'Photograph - Nickelback' }),
+      ...MUSIC_CALL('remove_from_queue', { position: 4, title: 'How You Remind Me - Nickelback' }), ...sse('Both Nickelback songs are gone.')];
+    await H.T.handleQuery('remove the Nickelback songs from the queue', H.S.lastConnection, H.text, Date.now(), 'u1');
+    await H.until(() => H.S.sends.filter(m => /^!remove/.test(m)).length === 2, 5000);
+    assert.deepStrictEqual(H.S.sends.filter(m => m.startsWith('!')), ['!remove 2', '!remove 3']);
+    assert.deepStrictEqual(queueNow().queue.songs.map(s => s.title), ['Kiss From a Rose (Official Video)', 'Prayer for the Dying']);
+    assert.ok(H.S.logs.some(l => l.includes('[music] remove_from_queue: "How You Remind Me - Nickelback" #4 (now #3)')), 'logged');
+    assert.ok(!H.S.sends.includes('!summon'), 'removing never summons');
+    // Gone already → nothing sent.
+    const sent = H.S.sends.length; H.S.llmScript = [...MUSIC_CALL('remove_from_queue', { position: 2, title: 'Photograph - Nickelback' }), ...sse('Done.')];
+    await H.T.handleQuery('remove photograph', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(400);
+    assert.ok(!H.S.sends.slice(sent).some(m => /^!remove/.test(m))); assert.ok(H.S.logs.some(l => /"Photograph - Nickelback" \(#2\) is not in the queue — nothing removed/.test(l)));
+    ok('LLM tool remove_from_queue: tells the model what it found; "remove the Nickelback songs" → !remove 2, then !remove 3 (the second song moved up); a song already gone → nothing removed'); }
 
   console.log('now playing (smakbot)');
   { const H = await setup({}); H.S.nowPlaying = { ...NP, up_next: undefined }; H.S.queue = QUEUE; H.S.llmRequests.length = 0;
