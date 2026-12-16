@@ -9,6 +9,8 @@
 // Nothing here talks to a real service.
 const path = require('path');
 const LUNA_DIR = path.join(__dirname, '..');
+// smakbot's own /stations answers (test/smakbot/make-stations.py records them).
+const STATIONS = require('./smakbot/stations.json');
 // Loads the real index.js in a vm with Discord, voice, LM Studio and TTS faked.
 const fs = require('fs'), vm = require('vm'), { EventEmitter } = require('events'), { PassThrough } = require('stream');
 
@@ -87,7 +89,7 @@ module.exports = function boot(env = {}) {
     http: { createServer: handler => { S.mcpHandler = handler; const srv = { on: () => srv, listen: (port, host, cb) => { S.mcpPort = port; cb && cb(); return srv; } }; return srv; } },
     './mcp-server': require(path.join(LUNA_DIR, 'mcp-server.js')), './llm-tools': require(path.join(LUNA_DIR, 'llm-tools.js')), './text-chat': require(path.join(LUNA_DIR, 'text-chat.js')), './greetings': require(path.join(LUNA_DIR, 'greetings.js')),
     './tts': tts, './answer-filter': require(path.join(LUNA_DIR, 'answer-filter.js')), './voice-input': require(path.join(LUNA_DIR, 'voice-input.js')), './sentences': require(path.join(LUNA_DIR, 'sentences.js')), './config': require(path.join(LUNA_DIR, 'config.js')), './prompt': require(path.join(LUNA_DIR, 'prompt.js')), path: require('path'),
-    './answer-llm': require(path.join(LUNA_DIR, 'answer-llm.js')), './commands': require(path.join(LUNA_DIR, 'commands.js')), './voice-playback': require(path.join(LUNA_DIR, 'voice-playback.js')), './voice-session': require(path.join(LUNA_DIR, 'voice-session.js')), './voice-listen': require(path.join(LUNA_DIR, 'voice-listen.js')), './phrases': require(path.join(LUNA_DIR, 'phrases.js')), './announce': require(path.join(LUNA_DIR, 'announce.js')), './voice-answer': require(path.join(LUNA_DIR, 'voice-answer.js')), './whisper': require(path.join(LUNA_DIR, 'whisper.js')), './now-playing': require(path.join(LUNA_DIR, 'now-playing.js')), './image-search': require(path.join(LUNA_DIR, 'image-search.js')), './somafm': require(path.join(LUNA_DIR, 'somafm.js')), './text-commands': require(path.join(LUNA_DIR, 'text-commands.js')), './auto-join': require(path.join(LUNA_DIR, 'auto-join.js')), './tools-server': require(path.join(LUNA_DIR, 'tools-server.js')), './smakbot-replies': require(path.join(LUNA_DIR, 'smakbot-replies.js')), './wake-backup': require(path.join(LUNA_DIR, 'wake-backup.js')),
+    './answer-llm': require(path.join(LUNA_DIR, 'answer-llm.js')), './commands': require(path.join(LUNA_DIR, 'commands.js')), './voice-playback': require(path.join(LUNA_DIR, 'voice-playback.js')), './voice-session': require(path.join(LUNA_DIR, 'voice-session.js')), './voice-listen': require(path.join(LUNA_DIR, 'voice-listen.js')), './phrases': require(path.join(LUNA_DIR, 'phrases.js')), './announce': require(path.join(LUNA_DIR, 'announce.js')), './voice-answer': require(path.join(LUNA_DIR, 'voice-answer.js')), './whisper': require(path.join(LUNA_DIR, 'whisper.js')), './now-playing': require(path.join(LUNA_DIR, 'now-playing.js')), './image-search': require(path.join(LUNA_DIR, 'image-search.js')), './stations': require(path.join(LUNA_DIR, 'stations.js')), './text-commands': require(path.join(LUNA_DIR, 'text-commands.js')), './auto-join': require(path.join(LUNA_DIR, 'auto-join.js')), './tools-server': require(path.join(LUNA_DIR, 'tools-server.js')), './smakbot-replies': require(path.join(LUNA_DIR, 'smakbot-replies.js')), './wake-backup': require(path.join(LUNA_DIR, 'wake-backup.js')),
   };
 
   // ── fetch: LM Studio ──
@@ -101,9 +103,18 @@ module.exports = function boot(env = {}) {
       if (!f) return { ok: false, status: 404, headers: { get: () => null } };
       return { ok: true, headers: { get: h => h === 'content-type' ? f.type : h === 'content-length' ? String(f.bytes) : null },
         arrayBuffer: async () => new Uint8Array(f.bytes).buffer }; }
-    // SomaFM's channel list (S.somafm: channels; S.somafmDown: unreachable).
-    if (url === 'https://api.somafm.com/channels.json') { S.somafmAsked = (S.somafmAsked || 0) + 1; if (S.somafmDown) throw new Error('getaddrinfo ENOTFOUND');
-      return { ok: true, json: async () => ({ channels: S.somafm ?? [] }) }; }
+    // smakbot's /stations, answered as smakbot answered them (STATIONS: recorded
+    // from its real radio code, test/smakbot/make-stations.py).
+    // S.stationsUnavailable: providers it couldn't reach.
+    if (url.includes('/stations')) { const q = new URL(url).searchParams; (S.stationsAsked ??= []).push(url);
+      if (S.musicDown) throw new Error('connect ECONNREFUSED');
+      const unavailable = S.stationsUnavailable ?? [];
+      if (q.has('name')) { const r = STATIONS.byName[q.get('name')] ?? { station: null, closest: [] };
+        return { ok: true, json: async () => ({ ...r, unavailable }) }; }
+      const g = (q.get('genre') || '').toLowerCase();
+      const list = STATIONS.stations.filter(st => !unavailable.includes(st.provider))
+        .filter(st => !g || `${st.genre} ${st.name} ${st.description}`.toLowerCase().includes(g));
+      return { ok: true, json: async () => ({ stations: list, unavailable }) }; }
     if (url.includes('whisper')) return { ok: true, json: async () => ({ text: (S.transcripts || []).shift() || '' }) };
     if (url.includes('top-streams')) { (S.topStreamsAsked ??= []).push(url); if (S.musicDown) throw new Error('connect ECONNREFUSED');
       const n = Number(new URL(url).searchParams.get('count')); return { ok: true, json: async () => ({ streams: (S.topStreams ?? []).slice(0, n) }) }; }
@@ -115,9 +126,10 @@ module.exports = function boot(env = {}) {
         return { ok: true, json: async () => who ? { user: who.user, songs: who.songs.slice(0, n) } : { user: null, matches: S.userMatches ?? [] } }; }
       return { ok: true, json: async () => ({ songs: (S.topSongs ?? []).slice(0, n) }) }; }
     if (url.includes('/queue')) { (S.queueAsked ??= []).push(url); if (S.musicDown) throw new Error('connect ECONNREFUSED');
-      // smakbot playing the SomaFM channels sent so far (unless S.streamFails): playing if nothing else was, else queued.
-      const streams = S.streamFails ? [] : (S.sends || []).map(m => /^!somafm (.+?)(?: --for=\S+)?$/.exec(m.content ?? m)?.[1]).filter(Boolean)
-        .map(t => ({ title: `SomaFM: ${t}`, stream: true, duration: null, requested_by: 'Luna' }));
+      // smakbot playing the stations sent so far with !stream (unless S.streamFails), by its name for them: playing if nothing else was, else queued.
+      const streams = S.streamFails ? [] : (S.sends || []).map(m => /^!stream (\S+)/.exec(m.content ?? m)?.[1])
+        .map(u => STATIONS.stations.find(st => st.url === u)).filter(Boolean)
+        .map(st => ({ title: st.name, stream: true, duration: null, requested_by: 'Luna' }));
       if (!S.queue && streams.length) { const busy = S.nowPlaying?.playing; const list = busy ? streams : streams.slice(1);
         return { ok: true, json: async () => ({ playing: true, paused: false, repeat: 'off',
           now_playing: busy ? { title: S.nowPlaying.title } : { ...streams[0], elapsed: 1, remaining: null },

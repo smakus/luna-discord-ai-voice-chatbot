@@ -1,0 +1,249 @@
+{
+ "stations": [
+  {
+   "key": "somafm:groovesalad",
+   "provider": "SomaFM",
+   "id": "groovesalad",
+   "title": "Groove Salad",
+   "name": "SomaFM: Groove Salad",
+   "genre": "ambient|electronic",
+   "description": "A nicely chilled plate of ambient/downtempo beats and grooves.",
+   "listeners": 1238,
+   "url": "https://somafm.com/groovesalad/"
+  },
+  {
+   "key": "somafm:dronezone",
+   "provider": "SomaFM",
+   "id": "dronezone",
+   "title": "Drone Zone",
+   "name": "SomaFM: Drone Zone",
+   "genre": "ambient",
+   "description": "Served best chilled, safe with most medications. Atmospheric textures with minimal beats.",
+   "listeners": 972,
+   "url": "https://somafm.com/dronezone/"
+  },
+  {
+   "key": "somafm:gsclassic",
+   "provider": "SomaFM",
+   "id": "gsclassic",
+   "title": "Groove Salad Classic",
+   "name": "SomaFM: Groove Salad Classic",
+   "genre": "ambient|electronic",
+   "description": "The classic (early 2000s) version of a nicely chilled plate of ambient/downtempo beats and grooves.",
+   "listeners": 209,
+   "url": "https://somafm.com/gsclassic/"
+  },
+  {
+   "key": "somafm:lush",
+   "provider": "SomaFM",
+   "id": "lush",
+   "title": "Lush",
+   "name": "SomaFM: Lush",
+   "genre": "electronic",
+   "description": "Sensuous and mellow female vocals, many with an electronic influence.",
+   "listeners": 200,
+   "url": "https://somafm.com/lush/"
+  },
+  {
+   "key": "somafm:secretagent",
+   "provider": "SomaFM",
+   "id": "secretagent",
+   "title": "Secret Agent",
+   "name": "SomaFM: Secret Agent",
+   "genre": "lounge",
+   "description": "The soundtrack for your stylish, mysterious, dangerous life. For Spies and PIs too!",
+   "listeners": 157,
+   "url": "https://somafm.com/secretagent/"
+  },
+  {
+   "key": "somafm:sonicuniverse",
+   "provider": "SomaFM",
+   "id": "sonicuniverse",
+   "title": "Sonic Universe",
+   "name": "SomaFM: Sonic Universe",
+   "genre": "jazz",
+   "description": "Transcending the world of jazz with eclectic, avant-garde takes on tradition.",
+   "listeners": 47,
+   "url": "https://somafm.com/sonicuniverse/"
+  },
+  {
+   "key": "jazz24:jazz24",
+   "provider": "Jazz24",
+   "id": "jazz24",
+   "title": "Jazz24",
+   "name": "Jazz24",
+   "genre": "jazz",
+   "description": "Jazz around the clock from KNKX Public Radio in the Seattle area.",
+   "listeners": null,
+   "url": "https://www.jazz24.org/"
+  }
+ ],
+ "unavailable": [],
+ "byName": {
+  "groove salad": {
+   "station": {
+    "key": "somafm:groovesalad",
+    "provider": "SomaFM",
+    "id": "groovesalad",
+    "title": "Groove Salad",
+    "name": "SomaFM: Groove Salad",
+    "genre": "ambient|electronic",
+    "description": "A nicely chilled plate of ambient/downtempo beats and grooves.",
+    "listeners": 1238,
+    "url": "https://somafm.com/groovesalad/"
+   },
+   "closest": [],
+   "unavailable": []
+  },
+  "Groove Salad": {
+   "station": {
+    "key": "somafm:groovesalad",
+    "provider": "SomaFM",
+    "id": "groovesalad",
+    "title": "Groove Salad",
+    "name": "SomaFM: Groove Salad",
+    "genre": "ambient|electronic",
+    "description": "A nicely chilled plate of ambient/downtempo beats and grooves.",
+    "listeners": 1238,
+    "url": "https://somafm.com/groovesalad/"
+   },
+   "closest": [],
+   "unavailable": []
+  },
+  "grove salad": {
+   "station": {
+    "key": "somafm:groovesalad",
+    "provider": "SomaFM",
+    "id": "groovesalad",
+    "title": "Groove Salad",
+    "name": "SomaFM: Groove Salad",
+    "genre": "ambient|electronic",
+    "description": "A nicely chilled plate of ambient/downtempo beats and grooves.",
+    "listeners": 1238,
+    "url": "https://somafm.com/groovesalad/"
+   },
+   "closest": [],
+   "unavailable": []
+  },
+  "Secret Agent": {
+   "station": {
+    "key": "somafm:secretagent",
+    "provider": "SomaFM",
+    "id": "secretagent",
+    "title": "Secret Agent",
+    "name": "SomaFM: Secret Agent",
+    "genre": "lounge",
+    "description": "The soundtrack for your stylish, mysterious, dangerous life. For Spies and PIs too!",
+    "listeners": 157,
+    "url": "https://somafm.com/secretagent/"
+   },
+   "closest": [],
+   "unavailable": []
+  },
+  "SomaFM's Secret Agent station": {
+   "station": {
+    "key": "somafm:secretagent",
+    "provider": "SomaFM",
+    "id": "secretagent",
+    "title": "Secret Agent",
+    "name": "SomaFM: Secret Agent",
+    "genre": "lounge",
+    "description": "The soundtrack for your stylish, mysterious, dangerous life. For Spies and PIs too!",
+    "listeners": 157,
+    "url": "https://somafm.com/secretagent/"
+   },
+   "closest": [],
+   "unavailable": []
+  },
+  "jazz 24": {
+   "station": {
+    "key": "jazz24:jazz24",
+    "provider": "Jazz24",
+    "id": "jazz24",
+    "title": "Jazz24",
+    "name": "Jazz24",
+    "genre": "jazz",
+    "description": "Jazz around the clock from KNKX Public Radio in the Seattle area.",
+    "listeners": null,
+    "url": "https://www.jazz24.org/"
+   },
+   "closest": [],
+   "unavailable": []
+  },
+  "Jazz24": {
+   "station": {
+    "key": "jazz24:jazz24",
+    "provider": "Jazz24",
+    "id": "jazz24",
+    "title": "Jazz24",
+    "name": "Jazz24",
+    "genre": "jazz",
+    "description": "Jazz around the clock from KNKX Public Radio in the Seattle area.",
+    "listeners": null,
+    "url": "https://www.jazz24.org/"
+   },
+   "closest": [],
+   "unavailable": []
+  },
+  "drone zone": {
+   "station": {
+    "key": "somafm:dronezone",
+    "provider": "SomaFM",
+    "id": "dronezone",
+    "title": "Drone Zone",
+    "name": "SomaFM: Drone Zone",
+    "genre": "ambient",
+    "description": "Served best chilled, safe with most medications. Atmospheric textures with minimal beats.",
+    "listeners": 972,
+    "url": "https://somafm.com/dronezone/"
+   },
+   "closest": [],
+   "unavailable": []
+  },
+  "chill music": {
+   "station": null,
+   "closest": [
+    {
+     "key": "somafm:gsclassic",
+     "provider": "SomaFM",
+     "id": "gsclassic",
+     "title": "Groove Salad Classic",
+     "name": "SomaFM: Groove Salad Classic",
+     "genre": "ambient|electronic",
+     "description": "The classic (early 2000s) version of a nicely chilled plate of ambient/downtempo beats and grooves.",
+     "listeners": 209,
+     "url": "https://somafm.com/gsclassic/"
+    },
+    {
+     "key": "somafm:lush",
+     "provider": "SomaFM",
+     "id": "lush",
+     "title": "Lush",
+     "name": "SomaFM: Lush",
+     "genre": "electronic",
+     "description": "Sensuous and mellow female vocals, many with an electronic influence.",
+     "listeners": 200,
+     "url": "https://somafm.com/lush/"
+    }
+   ],
+   "unavailable": []
+  },
+  "spy jazz": {
+   "station": null,
+   "closest": [
+    {
+     "key": "jazz24:jazz24",
+     "provider": "Jazz24",
+     "id": "jazz24",
+     "title": "Jazz24",
+     "name": "Jazz24",
+     "genre": "jazz",
+     "description": "Jazz around the clock from KNKX Public Radio in the Seattle area.",
+     "listeners": null,
+     "url": "https://www.jazz24.org/"
+    }
+   ],
+   "unavailable": []
+  }
+ }
+}

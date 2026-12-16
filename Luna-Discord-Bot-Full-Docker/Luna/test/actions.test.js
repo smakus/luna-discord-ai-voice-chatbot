@@ -18,11 +18,11 @@ function fakeLlm({ calls = [], tools = true } = {}) {
   };
 }
 
-function rig({ llm = fakeLlm(), nowPlaying = null, imageSearch = null, somafm = null, streamConfirmMs } = {}) {
+function rig({ llm = fakeLlm(), nowPlaying = null, imageSearch = null, streamConfirmMs, onSend = null } = {}) {
   const sent = [], logs = [];
   const console = { log: m => logs.push(m), warn: m => logs.push(m) };
-  const actions = createActions({ llm, nowPlaying, imageSearch, somafm, console, streamConfirmMs,
-    sendCommand: async (channel, command, userId) => { sent.push({ channel, text: command.text, userId }); } });
+  const actions = createActions({ llm, nowPlaying, imageSearch, console, streamConfirmMs,
+    sendCommand: async (channel, command, userId, report) => { sent.push({ channel, text: command.text, userId }); onSend?.(report); } });
   return { actions, sent, logs, llm };
 }
 
@@ -51,46 +51,52 @@ describe('music commands', () => {
   });
 });
 
-describe('streams are confirmed before Luna says so', () => {
-  const stream = { type: 'music', command: { text: '!somafm Groove Salad', summon: true, ack: 'x', queuedAck: 'y' } };
-  // smakbot's queue: empty until `after` reads, then whatever show() returns.
-  const smakbot = (show, { playing = false } = {}) => { let reads = 0;
-    return { enabled: true, get: async () => ({ playing }), queue: async () => (reads++ === 0 ? { playing, now_playing: playing ? { title: 'Crazy' } : null, queue: { songs: [] } } : show()) }; };
-  const PLAYING = () => ({ playing: true, now_playing: { title: 'SomaFM: Groove Salad', stream: true }, queue: { songs: [] } });
-  it('playing → "Now streaming …" only once smakbot shows it', async () => {
-    const { actions, sent } = rig({ nowPlaying: smakbot(PLAYING), streamConfirmMs: 2000 });
-    assert.strictEqual(await actions.musicCommand(stream, { channel: 'c', userId: 'u1' }), 'Now streaming SomaFM Groove Salad.');
-    assert.deepStrictEqual(sent.map(m => m.text), ['!somafm Groove Salad']);
+describe("the LLM's stream_radio: smakbot's station, sent by its URL, confirmed", () => {
+  // smakbot's own answers for /stations?name= (test/smakbot/make-stations.py).
+  const { byName } = require('./smakbot/stations.json');
+  // smakbot: finds stations as recorded; its queue is empty until the first read after sending, then show().
+  const smakbot = (show, { playing = false, reachable = true } = {}) => { let reads = 0;
+    return { enabled: true, get: async () => ({ playing }),
+      findStation: async name => reachable ? (byName[name] ?? { station: null, closest: [] }) : null,
+      queue: async () => (reads++ === 0 ? { playing, now_playing: playing ? { title: 'Crazy' } : null, queue: { songs: [] } } : show()) }; };
+  const NOTHING = () => ({ playing: false, now_playing: null, queue: { songs: [] } });
+  const PLAYING = name => () => ({ playing: true, now_playing: { title: name, stream: true }, queue: { songs: [] } });
+  async function streamRadio(nowPlaying, args, { onSend } = {}) {
+    const said = [];
+    const { actions, sent, logs } = rig({ nowPlaying, streamConfirmMs: 700, onSend });
+    actions.toolHandler({ channel: { guild: { id: 'g' } }, userId: 'u1', report: t => said.push(t) })
+      .onTool({ type: 'music', tool: 'stream_radio', args, command: { text: '!stream', summon: true } });
+    await new Promise(r => setTimeout(r, 1300));
+    return { sent: sent.map(m => m.text), said, logs };
+  }
+  it('found and playing → !stream <its URL>, nothing more said (SomaFM and Jazz24 alike)', async () => {
+    for (const [args, name, url] of [[{ station: 'groove salad' }, 'SomaFM: Groove Salad', 'https://somafm.com/groovesalad/'],
+                                     [{ station: 'jazz 24' }, 'Jazz24', 'https://www.jazz24.org/'],
+                                     [{}, 'SomaFM: Groove Salad', 'https://somafm.com/groovesalad/']]) {
+      const r = await streamRadio(smakbot(PLAYING(name)), args);
+      assert.deepStrictEqual([r.sent, r.said], [[`!stream ${url}`], []], JSON.stringify(args));
+      assert.ok(r.logs.includes(`[music] stream_radio confirmed: ${name}`));
+    }
   });
-  it('music already playing → "Added … to the queue." once it is queued', async () => {
-    const queued = () => ({ playing: true, now_playing: { title: 'Crazy' }, queue: { songs: [{ position: 1, title: 'SomaFM: Groove Salad', stream: true }] } });
-    const { actions } = rig({ nowPlaying: smakbot(queued, { playing: true }), streamConfirmMs: 2000 });
-    assert.strictEqual(await actions.musicCommand(stream, { channel: 'c', userId: 'u1' }), 'Added SomaFM Groove Salad to the queue.');
+  it('music already playing → confirmed once it is queued', async () => {
+    const queued = () => ({ playing: true, now_playing: { title: 'Crazy' }, queue: { songs: [{ position: 1, title: 'Jazz24', stream: true }] } });
+    const r = await streamRadio(smakbot(queued, { playing: true }), { station: 'Jazz24' });
+    assert.deepStrictEqual(r.said, []); assert.ok(r.logs.includes('[music] stream_radio confirmed: Jazz24'));
   });
-  it('never shows up (smakbot crashed after accepting it) → "Sorry, smakbot couldn\'t start …", never "streaming"', async () => {
-    const { actions, logs } = rig({ nowPlaying: smakbot(() => ({ playing: false, now_playing: null, queue: { songs: [] } })), streamConfirmMs: 700 });
-    assert.strictEqual(await actions.musicCommand(stream, { channel: 'c', userId: 'u1' }), "Sorry, smakbot couldn't start SomaFM Groove Salad.");
-    assert.ok(logs.some(l => /stream NOT confirmed: SomaFM Groove Salad/.test(l)));
+  it('never shows up (smakbot crashed after accepting it) → "Sorry, smakbot couldn\'t start …"', async () => {
+    const r = await streamRadio(smakbot(NOTHING), { station: 'drone zone' });
+    assert.deepStrictEqual(r.said, ["Sorry, smakbot couldn't start SomaFM Drone Zone."]);
   });
   it('smakbot already said why (its error reply) → nothing more', async () => {
-    const nowPlaying = smakbot(() => ({ playing: false, now_playing: null, queue: { songs: [] } }));
-    const said = [];
-    const actions = createActions({ llm: fakeLlm(), nowPlaying, console: { log() {}, warn() {} }, streamConfirmMs: 700,
-      sendCommand: async (channel, command, userId, report) => { report("SomaFM doesn't have a channel called x."); } });
-    assert.strictEqual(await actions.musicCommand(stream, { channel: 'c', userId: 'u1', report: t => said.push(t) }), '');
-    assert.deepStrictEqual(said, ["SomaFM doesn't have a channel called x."]);
+    const r = await streamRadio(smakbot(NOTHING), { station: 'Jazz24' }, { onSend: report => report("smakbot couldn't start that stream: x") });
+    assert.deepStrictEqual(r.said, ["smakbot couldn't start that stream: x"]);
   });
-  it('the LLM\'s stream_radio: not confirmed → they are told; confirmed → nothing extra', async () => {
-    for (const [show, want] of [[() => ({ playing: false, now_playing: null, queue: { songs: [] } }), ["Sorry, smakbot couldn't start SomaFM Groove Salad."]], [PLAYING, []]]) {
-      const said = [];
-      const somafm = { resolve: async () => ({ channel: { title: 'Groove Salad' }, near: [] }) };
-      const { actions, sent } = rig({ nowPlaying: smakbot(show), somafm, streamConfirmMs: 700 });
-      const h = actions.toolHandler({ channel: { guild: { id: 'g' } }, userId: 'u1', report: t => said.push(t) });
-      h.onTool({ type: 'music', tool: 'stream_radio', args: { channel: 'groove salad' }, command: { text: '!somafm groove salad', summon: true } });
-      await new Promise(r => setTimeout(r, 1300));
-      assert.deepStrictEqual(sent.map(m => m.text), ['!somafm Groove Salad']);
-      assert.deepStrictEqual(said, want);
-    }
+  it('no such station, or smakbot unreachable → nothing sent (the tool\'s answer told the model)', async () => {
+    const miss = await streamRadio(smakbot(NOTHING), { station: 'chill music' });
+    assert.deepStrictEqual([miss.sent, miss.said], [[], []]);
+    assert.ok(miss.logs.includes('[music] stream_radio: no station "chill music" — nothing sent'));
+    const down = await streamRadio(smakbot(NOTHING, { reachable: false }), { station: 'groove salad' });
+    assert.deepStrictEqual(down.sent, []); assert.ok(down.logs.some(l => /smakbot can't be reached — nothing sent/.test(l)));
   });
 });
 

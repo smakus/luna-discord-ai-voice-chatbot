@@ -22,23 +22,24 @@
 // how to tell the asker if smakbot then fails (smakbot-replies.js) — said in
 // the voice channel, or replied in text.
 //
-// createActions({ llm, nowPlaying, imageSearch, somafm, sendCommand, console })
+// createActions({ llm, nowPlaying, imageSearch, sendCommand, console })
 
 const { musicAck } = require('./commands');
 const { streamAhead, behindStream } = require('./now-playing');
-const { claimsMusic, MUSIC_FOLLOWUP, somafmChannel } = require('./llm-tools');
+const { spoken } = require('./stations');
+const { claimsMusic, MUSIC_FOLLOWUP, stationAsked } = require('./llm-tools');
 
 // After a !remove, how long to wait for smakbot's queue to show it before
 // the next removal is worked out (they're done one at a time, since each
 // moves up the songs after it).
 const REMOVE_SETTLE_MS = 3000;
 const REMOVE_POLL_MS   = 250;
-// After !somafm, how long smakbot gets to show the stream playing (or queued):
+// After a station's !stream, how long smakbot gets to show it playing (or queued):
 // summoning it and ffmpeg opening the stream take a few seconds.
 const STREAM_CONFIRM_MS = 10000;
 const STREAM_POLL_MS    = 500;
 
-function createActions({ llm, nowPlaying = null, imageSearch = null, somafm = null, sendCommand, console, streamConfirmMs = STREAM_CONFIRM_MS }) {
+function createActions({ llm, nowPlaying = null, imageSearch = null, sendCommand, console, streamConfirmMs = STREAM_CONFIRM_MS }) {
   const music = () => !!nowPlaying?.enabled;
 
   // The LLM's remove_from_queue: find the song in the queue as it is now
@@ -68,27 +69,24 @@ function createActions({ llm, nowPlaying = null, imageSearch = null, somafm = nu
 
   // ─── Streams: confirmed before Luna says they're on ─────────────────────────
   //
-  // smakbot can accept !somafm and still play nothing (a crash after it
-  // accepted it sends no error reply). So after sending one, Luna watches
-  // smakbot's queue until the stream is playing — or, when music was already
-  // playing, until it's in the queue — for up to STREAM_CONFIRM_MS.
-  const somafmTitle = text => (/^!somafm\s+(.+?)(?:\s+--for=\S+)?$/i.exec(String(text || '')) || [])[1] || null;
-  // "groove salad" → "Groove Salad", for what she says.
-  const titled = t => String(t).replace(/\b\w/g, c => c.toUpperCase());
+  // smakbot can accept a station's !stream and still play nothing (a crash
+  // after it accepted it sends no error reply). So after sending one, Luna
+  // watches smakbot's queue until the station is playing — or, when music was
+  // already playing, until it's in the queue — for up to STREAM_CONFIRM_MS.
   const squash = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  // The items in smakbot's /queue that are this SomaFM channel: [now playing?, queued count].
-  function streamSeen(q, title) {
-    const is = t => squash(t) === squash(`SomaFM ${title}`) || squash(t) === squash(title);
+  // The items in smakbot's /queue that are this station (by smakbot's name for it): [now playing?, queued count].
+  function streamSeen(q, name) {
+    const is = t => squash(t) === squash(name);
     return { playing: !!(q?.playing && q?.now_playing?.stream && is(q.now_playing.title)),
              queued: (q?.queue?.songs || []).filter(s => is(s.title)).length };
   }
   // Resolves to true once smakbot shows it (playing, or one more of it queued), false if not in time.
-  async function confirmStream(guildId, title, before) {
-    const was = streamSeen(before, title);
+  async function confirmStream(guildId, name, before) {
+    const was = streamSeen(before, name);
     const deadline = Date.now() + streamConfirmMs;
     while (Date.now() < deadline) {
       await new Promise(r => setTimeout(r, STREAM_POLL_MS));
-      const now = streamSeen(await nowPlaying.queue(guildId).catch(() => null), title);
+      const now = streamSeen(await nowPlaying.queue(guildId).catch(() => null), name);
       if ((now.playing && !was.playing) || now.queued > was.queued) return true;
     }
     return false;
@@ -100,25 +98,9 @@ function createActions({ llm, nowPlaying = null, imageSearch = null, somafm = nu
     r.used = false;
     return r;
   }
-  const couldntStart = title => `Sorry, smakbot couldn't start SomaFM ${title}.`;
-
-  // A fixed "stream …": sent, then confirmed, and only then said.
-  async function streamCommand(what, { channel, guildId, userId, report }, title) {
-    const [np, before] = await Promise.all([nowPlaying.get(guildId), nowPlaying.queue(guildId)]);
-    const rep = tracked(report);
-    await sendCommand(channel, what.command, userId, rep);
-    const ok = await confirmStream(guildId, title, before);
-    console.log(`[music] stream ${ok ? 'confirmed' : 'NOT confirmed'}: SomaFM ${title}`);
-    if (!ok) return rep.used ? '' : couldntStart(title);
-    const queued = !!np?.playing;
-    const ahead = streamAhead(before);
-    return (queued ? `Added SomaFM ${title} to the queue.` : `Now streaming SomaFM ${title}.`) + (queued && ahead ? behindStream(ahead) : '');
-  }
 
   // ctx: { channel, guildId, userId, report }
   async function musicCommand(what, { channel, guildId = '', userId, report }) {
-    const somafmChannelAsked = music() && somafmTitle(what.command.text);
-    if (somafmChannelAsked) return streamCommand(what, { channel, guildId, userId, report }, titled(somafmChannelAsked));
     // Whether something is already playing, asked before the command changes
     // it: "Adding … to the queue" rather than "playing" then.
     // And whether it will wait behind a live stream, which plays until skipped.
@@ -145,25 +127,25 @@ function createActions({ llm, nowPlaying = null, imageSearch = null, somafm = nu
     return null;
   }
 
-  // The LLM's stream_radio: only a real SomaFM channel is sent, by its exact
-  // title (the tool's answer already told the model when it isn't one, so it
-  // can pick another or ask). SomaFM unreachable: sent as asked, smakbot decides.
-  // The model was told to say it's starting, not that it's on; if smakbot
-  // doesn't show it in time (and hasn't said why itself), they're told.
+  // The LLM's stream_radio: smakbot is asked which station that is (the
+  // tool's answer already told the model when there's none, so it can pick
+  // another or ask), and its URL for it is sent with !stream, so smakbot plays
+  // that station by its own name. Nothing is sent when there's no such station
+  // or smakbot can't be reached. The model was told to say it's starting, not
+  // that it's on; if smakbot doesn't show it in time (and hasn't said why
+  // itself), they're told.
   async function streamRadio({ channel, userId, report }, command, args) {
-    const name = somafmChannel(args?.channel);
-    let found;
-    try { found = somafm ? (await somafm.resolve(name)).channel : undefined; } catch (_) { found = undefined; }
-    if (found === null) return console.log(`[music] stream_radio: no SomaFM channel "${name}" — nothing sent`);
-    const title = found ? found.title : titled(name);
+    const name = stationAsked(args?.station);
+    const found = music() ? await nowPlaying.findStation(name) : null;
+    if (!found?.station) return console.log(`[music] stream_radio: ${found ? `no station "${name}"` : "smakbot can't be reached"} — nothing sent`);
+    const station = found.station;
     const guildId = channel?.guild?.id || '';
-    const before = music() ? await nowPlaying.queue(guildId).catch(() => null) : null;
+    const before = await nowPlaying.queue(guildId).catch(() => null);
     const rep = tracked(report);
-    await sendCommand(channel, { ...command, text: `!somafm ${title}` }, userId, rep);
-    if (!music()) return;
-    const ok = await confirmStream(guildId, title, before);
-    console.log(`[music] stream_radio ${ok ? 'confirmed' : 'NOT confirmed'}: SomaFM ${title}`);
-    if (!ok && !rep.used) report?.(couldntStart(title));
+    await sendCommand(channel, { text: `!stream ${station.url}`, summon: command?.summon !== false, ack: null }, userId, rep);
+    const ok = await confirmStream(guildId, station.name, before);
+    console.log(`[music] stream_radio ${ok ? 'confirmed' : 'NOT confirmed'}: ${station.name}`);
+    if (!ok && !rep.used) report?.(`Sorry, smakbot couldn't start ${spoken(station)}.`);
   }
 
   // ctx: { channel, userId,
