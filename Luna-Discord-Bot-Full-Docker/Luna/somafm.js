@@ -18,6 +18,8 @@
 const CHANNELS_URL = 'https://api.somafm.com/channels.json';
 const TTL_MS       = 10 * 60 * 1000;   // listener counts move; the list itself rarely does
 const TIMEOUT_MS   = 5000;
+// SomaFM refuses Node's default user agent (403); a plain name is fine.
+const USER_AGENT   = 'Luna-Discord-Bot/1.0';
 const DEFAULT_CHANNEL = 'groove salad';
 
 function createSomaFm({ fetch = globalThis.fetch, now = Date.now } = {}) {
@@ -28,7 +30,7 @@ function createSomaFm({ fetch = globalThis.fetch, now = Date.now } = {}) {
   async function channels() {
     if (cache.list.length && now() - cache.at < TTL_MS) return cache.list;
     try {
-      const res = await fetch(CHANNELS_URL, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const res = await fetch(CHANNELS_URL, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'User-Agent': USER_AGENT } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const list = ((await res.json()).channels || [])
         .filter(c => c && c.id && c.title)
