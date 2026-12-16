@@ -251,7 +251,7 @@ const MUSIC_TOOL_NAMES = new Set(MUSIC_TOOLS.map(t => t.name));
 function somafmChannel(said) {
   const name = String(said || '')
     .replace(/["“”`]/g, '')
-    .replace(/\b(?:on|from|off)\s+soma\s?fm\b|\bsoma\s?fm(?:'s)?\b|\b(?:the|internet|radio|station|channel|stream)\b/gi, ' ')
+    .replace(/\b(?:on|from|off)\s+(?:soma|some|summa)\s?fm\b|\b(?:soma|some|summa)\s?fm(?:'s)?\b|\b(?:the|internet|radio|station|channel|stream)\b/gi, ' ')
     .replace(/[\s,.!?]+/g, ' ').trim();
   return name || 'groove salad';
 }

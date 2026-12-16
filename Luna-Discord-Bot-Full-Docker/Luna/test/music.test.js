@@ -407,8 +407,10 @@ const keepAlive = setInterval(() => {}, 1000);
       ['stream', '!somafm groove salad'], ['stream some radio', '!somafm groove salad'],
       ['play groove salad on somafm', '!somafm groove salad'], ['play some SomaFM', '!somafm groove salad'], ['put on some soma fm', '!somafm groove salad'],
       ['stream https://radio.test/live.mp3', '!stream https://radio.test/live.mp3'],
+      ['can you play groove salad on some fm?', '!somafm groove salad'], ['stream, groove salad.', '!somafm groove salad'], ['Stream: secret agent', '!somafm secret agent'],
       ['play groove salad', '!play groove salad']]) assert.strictEqual(cmd(q), want, q);
-    for (const q of ['stream of consciousness meaning', 'what streams are available?']) assert.strictEqual(cmd(q), null, q);
+    for (const q of ['stream of consciousness meaning', 'stream, of course', 'what streams are available?']) assert.strictEqual(cmd(q), null, q);
+    assert.strictEqual(cmd('play some Fleetwood Mac'), '!play some Fleetwood Mac');
     H.S.llmRequests.length = 0;
     await H.T.handleQuery('stream groove salad', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 0);
     assert.ok(H.S.sends.includes('!summon') && H.S.sends.includes('!somafm groove salad') && H.S.llmRequests.length === 0, H.S.sends.join(' | '));

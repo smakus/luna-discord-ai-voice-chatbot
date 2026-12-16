@@ -61,12 +61,13 @@ const SMAKBOT_COMMANDS = [
     summon:  true,
   },
   {
-    // SomaFM radio through smakbot's !somafm: "stream groove salad", "stream
+    // SomaFM radio through smakbot's !somafm ("some fm" is how Whisper wrote it,
+    // and "stream, groove salad" its comma, both seen live): "stream groove salad", "stream
     // secret agent on SomaFM", "play groove salad on SomaFM", "play some
     // SomaFM", a bare "stream" (Groove Salad). Typed, "stream <URL>" is
     // smakbot's own !stream. Before 'play', so a SomaFM "play" isn't a search.
     name:    'stream',
-    pattern: /^(?:stream(?!\s+of\b)(?:\s+(?:some|me|us))?(?:\s+(.+?))?|(?:play|put\s+on)\s+(?:some\s+)?(.*?\bsoma\s?fm\b.*?))[\s,.!?]*$/i,
+    pattern: /^(?:stream(?![\s,]+of\b)(?:[\s,.:;!-]+(?:some|me|us))?(?:[\s,.:;!-]+(.+?))?|(?:play|put\s+on)\s+(?:some\s+)?(.*?\b(?:soma|some|summa)\s?fm\b.*?))[\s,.!?]*$/i,
     build:   arg => /^https?:\/\/\S+$/i.test(arg || '') ? `!stream ${arg}` : `!somafm ${somafmChannel(arg)}`,
     ack:     arg => `Okay, streaming ${streamName(arg)}.`,
     queued:  arg => `Adding ${streamName(arg)} to the queue.`,
