@@ -267,13 +267,25 @@ function topSongsQuestion(question) {
 // tools: whether the LLM has the music tools (LLM_TOOLS). Without them it
 // couldn't play anything, so "play X's top 3 hits" stays a plain search.
 // log: where the [play-route] lines go (the caller's console).
-function route(question, { voice, tools = true, log = console.log }) {
+// streamChannel(name): the SomaFM channel meant ({ title }), null if there is
+// none by that name, undefined if that can't be told yet (somafm.js lookup).
+// "stream groove salat" is no channel, so with the tools it goes to the LLM,
+// which picks one or asks which they meant; without them, smakbot says so.
+function route(question, { voice, tools = true, log = console.log, streamChannel = () => undefined }) {
   const picking = songPickingMatch(question);
   if (picking && tools) {
     log(`[play-route] LLM picks: "${bare(question)}" (matched "${picking}")`);
     return { type: 'ask' };
   }
-  const cmd = picking ? extractSmakbotCommand(question, { picking: true }) : extractSmakbotCommand(question);
+  let cmd = picking ? extractSmakbotCommand(question, { picking: true }) : extractSmakbotCommand(question);
+  if (cmd?.name === 'stream' && !/^https?:\/\//i.test(cmd.arg || '')) {
+    const channel = streamChannel(somafmChannel(cmd.arg));
+    if (channel === null && tools) {
+      log(`[stream-route] no SomaFM channel "${somafmChannel(cmd.arg)}" → LLM`);
+      return { type: 'ask' };
+    }
+    if (channel) cmd = { ...cmd, arg: channel.title };
+  }
   if (cmd?.name === 'play') log(`[play-route] shortcut: "${cmd.arg}"${picking ? ` (would have been the LLM, matched "${picking}", but LLM_TOOLS is off)` : ''}`);
   // fixedAck: the ack doesn't name what was asked for ("Skipping."), so it's
   // worth keeping rendered; "Okay, playing <song>." isn't.

@@ -14,7 +14,8 @@
 const { createMcpServer } = require('./mcp-server');
 const { LLM_TOOLS, LLM_TOOL_NAMES } = require('./llm-tools');
 const { TOOLS_PLUGIN_ID } = require('./answer-llm');
-const { listForModel: listStreamsForModel } = require('./somafm');
+const { listForModel: listStreamsForModel, notFoundForModel } = require('./somafm');
+const { somafmChannel } = require('./llm-tools');
 
 const between = (value, lo, hi, fallback) => Math.min(hi, Math.max(lo, Math.round(Number(value)) || fallback));
 
@@ -47,6 +48,19 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
       return found
         ? `Removing "${found.title}" (number ${found.position} in the queue).`
         : `"${title}" is not in the queue (any more), so nothing was removed. Say so.`;
+    },
+    // Tells the model whether that's a SomaFM channel; the answer's onTool
+    // handler streams it (actions.js), finding it again the same way.
+    stream_radio: async ({ channel }) => {
+      const name = somafmChannel(channel);
+      try {
+        const { channel: found, near } = await somafm.resolve(name);
+        if (found === null) return notFoundForModel(name, near, (await somafm.channels()).length);
+        if (!found) return `Streaming SomaFM ${name} with the music bot. It plays after any song already playing.`;
+        return `Streaming SomaFM ${found.title} (${found.genre || 'radio'}) with the music bot. It plays after any song already playing.`;
+      } catch (err) {
+        return `Streaming SomaFM ${name} with the music bot. It plays after any song already playing.`;
+      }
     },
     // SomaFM's channels, most listened to first (somafm.js).
     list_streams: async ({ count }) => {

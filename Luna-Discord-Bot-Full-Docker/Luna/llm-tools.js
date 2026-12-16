@@ -26,7 +26,8 @@ const MUSIC_TOOLS = [
       'song, choosing the songs yourself, with the title and artist in each query. The music is only ' +
       'queued if you call this tool. Only when someone asks for music to be played: a question about ' +
       'songs ("what are Toto\'s top three songs?", "what are Ray Charles\'s biggest hits?", "who sang this?") is ' +
-      'answered in words, nothing played.',
+      'answered in words, nothing played. This is the default for music, moods included ("put on something ' +
+      'chill" is songs from here); only when they say stream, radio, station or SomaFM is it stream_radio.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -103,7 +104,10 @@ const MUSIC_TOOLS = [
       'some SomaFM", "put on internet radio". The channel is a SomaFM channel name, e.g. "groove salad", ' +
       '"secret agent", "drone zone", "beat blender", "lush", "deep space one". For a mood or style ("spy ' +
       'music radio", "chill radio") call list_streams first and pick the channel that fits. With no ' +
-      'channel named, use "groove salad". Not for songs, artists or albums: play_music plays those.',
+      'channel named, use "groove salad". Only when they say stream, radio, station or SomaFM ("stream ' +
+      'something chill", "put on chill radio"): a mood alone ("put on something chill") and songs, artists ' +
+      'and albums are play_music. If the answer says there is no such channel, pick a listed one that clearly ' +
+      'fits, or ask which they want.',
     inputSchema: {
       type: 'object',
       properties: {

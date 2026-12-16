@@ -62,10 +62,10 @@ const SAY_MAX_CHARS = 400;
 //   sayInVoice(text, userId, who) → bool   speak in the voice channel (false: not in one)
 //   voiceChannelName() → name, or null when not in a voice channel
 //   nowPlaying     now-playing.js: "what song is this?"
-function createTextChat({ config, llm, console, botId, isReady, inChannels, sendCommand, sayInVoice, voiceChannelName, nowPlaying, imageSearch = null, command = '!luna' }) {
+function createTextChat({ config, llm, console, botId, isReady, inChannels, sendCommand, sayInVoice, voiceChannelName, nowPlaying, imageSearch = null, somafm = null, command = '!luna' }) {
   const queues = new Map();   // channel id -> the answer in progress
   // What's the same as by voice: music commands, smakbot's answers, tool calls (actions.js).
-  const actions = createActions({ llm, nowPlaying, imageSearch, sendCommand, console });
+  const actions = createActions({ llm, nowPlaying, imageSearch, somafm, sendCommand, console });
 
   function onMessage(message) {
     if (!config.TEXT_CHAT_CHANNELS.length || message.author?.bot || !message.channel) return false;
@@ -89,7 +89,7 @@ function createTextChat({ config, llm, console, botId, isReady, inChannels, send
     const userId = message.author?.id || 'text';
     console.log(`[text] ${name}: ${question}`);
 
-    const what = route(question, { voice: false, tools: config.LLM_TOOLS, log: line => console.log(`[text] ${line}`) });
+    const what = route(question, { voice: false, tools: config.LLM_TOOLS, streamChannel: name => somafm?.lookup(name), log: line => console.log(`[text] ${line}`) });
     const guildId = message.guild?.id || '';
     // If smakbot then can't play what was asked (smakbot-replies.js): a reply to their message.
     const report = line => { console.log(`[text] ${line}`); reply(message, line).catch(() => {}); };

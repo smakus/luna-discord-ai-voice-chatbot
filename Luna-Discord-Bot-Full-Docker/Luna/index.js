@@ -48,6 +48,8 @@ const { fetchTTS, fetchTTSInVoice, checkVoice, describeTTS, expressivePrompt, ch
 const nowPlaying = createNowPlaying({ config, fetch, console });
 const imageSearch = createImageSearch({ config, fetch, console });
 const somafm = createSomaFm({ fetch });
+// Loaded now, so the first "stream …" can be checked without waiting (somafm.js).
+somafm.channels().catch(err => console.warn(`[stream] SomaFM channel list not loaded yet: ${err.message}`));
 
 // Talking to LM Studio: model, prompt, memory, search and tool offers (answer-llm.js).
 const llm = createLlm({ config, fetch, console, expressivePrompt, nameOf,
@@ -133,7 +135,7 @@ const answerer = createVoiceAnswerer({
   sendCommand: (channel, command, requesterId, report) => sendSmakbotCommand(channel, command, requesterId, report),
   leave: userId => leaveOnRequest(userId),
   expectQuestion: (userId, ms, why) => listener.expectQuestion(userId, ms, why),
-  nowPlaying, imageSearch, nameOf, wakeLog,
+  nowPlaying, imageSearch, somafm, nameOf, wakeLog,
 });
 
 // Her intro, join greetings and farewells (announce.js).
@@ -240,7 +242,7 @@ const textChat = createTextChat({
   sendCommand: sendSmakbotCommand,
   sayInVoice: (text, userId, who) => sayInVoice(text, userId, who),
   voiceChannelName: () => (session.connection ? session.channel?.name || 'the voice channel' : null),
-  nowPlaying, imageSearch,
+  nowPlaying, imageSearch, somafm,
 });
 
 // Speaks a line in the voice channel on someone's behalf (say_in_voice, or

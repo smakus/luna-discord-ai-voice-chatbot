@@ -22,10 +22,10 @@
 // how to tell the asker if smakbot then fails (smakbot-replies.js) — said in
 // the voice channel, or replied in text.
 //
-// createActions({ llm, nowPlaying, imageSearch, sendCommand, console })
+// createActions({ llm, nowPlaying, imageSearch, somafm, sendCommand, console })
 
 const { musicAck } = require('./commands');
-const { claimsMusic, MUSIC_FOLLOWUP } = require('./llm-tools');
+const { claimsMusic, MUSIC_FOLLOWUP, somafmChannel } = require('./llm-tools');
 
 // After a !remove, how long to wait for smakbot's queue to show it before
 // the next removal is worked out (they're done one at a time, since each
@@ -33,7 +33,7 @@ const { claimsMusic, MUSIC_FOLLOWUP } = require('./llm-tools');
 const REMOVE_SETTLE_MS = 3000;
 const REMOVE_POLL_MS   = 250;
 
-function createActions({ llm, nowPlaying = null, imageSearch = null, sendCommand, console }) {
+function createActions({ llm, nowPlaying = null, imageSearch = null, somafm = null, sendCommand, console }) {
   const music = () => !!nowPlaying?.enabled;
 
   // The LLM's remove_from_queue: find the song in the queue as it is now
@@ -85,6 +85,17 @@ function createActions({ llm, nowPlaying = null, imageSearch = null, sendCommand
     return null;
   }
 
+  // The LLM's stream_radio: only a real SomaFM channel is sent, by its exact
+  // title (the tool's answer already told the model when it isn't one, so it
+  // can pick another or ask). SomaFM unreachable: sent as asked, smakbot decides.
+  async function streamRadio({ channel, userId, report }, command, args) {
+    const name = somafmChannel(args?.channel);
+    let found;
+    try { found = somafm ? (await somafm.resolve(name)).channel : undefined; } catch (_) { found = undefined; }
+    if (found === null) return console.log(`[music] stream_radio: no SomaFM channel "${name}" — nothing sent`);
+    sendCommand(channel, found ? { ...command, text: `!somafm ${found.title}` } : command, userId, report);
+  }
+
   // ctx: { channel, userId,
   //        onPicture(promise, query)  a picture is being found (resolves to it, or null)
   //        onSay(text)                say this in the voice channel (text chat)
@@ -96,6 +107,7 @@ function createActions({ llm, nowPlaying = null, imageSearch = null, sendCommand
       if (t.type === 'music') {
         musicCalled = true;
         if (t.tool === 'remove_from_queue') removeFromQueue({ channel, userId, report }, t.args);
+        else if (t.tool === 'stream_radio' && t.command) streamRadio({ channel, userId, report }, t.command, t.args);
         else if (t.command) sendCommand(channel, t.command, userId, report);
       } else if (t.type === 'image') {
         if (imageSearch && t.query) onPicture(imageSearch.find(t.query), t.query);
