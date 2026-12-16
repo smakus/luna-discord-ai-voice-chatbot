@@ -13,6 +13,7 @@
 
 const { createMcpServer } = require('./mcp-server');
 const { LLM_TOOLS, LLM_TOOL_NAMES } = require('./llm-tools');
+const { streamAhead } = require('./now-playing');
 const { TOOLS_PLUGIN_ID } = require('./answer-llm');
 const { listForModel: listStreamsForModel, notFoundForModel } = require('./somafm');
 const { somafmChannel } = require('./llm-tools');
@@ -84,6 +85,20 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
         : `No picture could be found for "${words}", so nothing was posted. Say so.`;
     },
   };
+  // Anything queued now waits behind a live stream that's playing or queued
+  // (it plays until skipped): the model is told, to tell them.
+  const behind = async () => {
+    const stream = streamAhead(await nowPlaying.queue(session.channel?.guild?.id || '').catch(() => null));
+    return stream ? ` Note: it waits behind the ${stream} stream, which keeps playing until it's skipped. Tell them ` +
+      'to skip the stream to hear it.' : '';
+  };
+  for (const name of ['play_music', 'play_top_songs', 'stream_radio']) {
+    const base = runs[name] || LLM_TOOLS.find(t => t.name === name).run;
+    runs[name] = async args => {
+      const said = await base(args);
+      return /^SomaFM has no channel/.test(said) ? said : said + await behind();
+    };
+  }
   const tools = LLM_TOOLS.map(t => runs[t.name] ? { ...t, run: runs[t.name] } : t);
   const server = createMcpServer({ tools });
   http.createServer((req, res) => server.handle(req, res).catch(() => { try { res.writeHead(500).end(); } catch (_) {} }))

@@ -30,13 +30,24 @@ const play = { type: 'music', command: { text: '!play Crazy Seal', ack: 'Okay, p
 
 describe('music commands', () => {
   it('sends the command, credited to the asker, and says "playing" when nothing plays', async () => {
-    const { actions, sent } = rig({ nowPlaying: { enabled: true, get: async () => ({ playing: false }) } });
+    const { actions, sent } = rig({ nowPlaying: { enabled: true, get: async () => ({ playing: false }), queue: async () => null } });
     assert.strictEqual(await actions.musicCommand(play, { channel: 'c', userId: 'u1' }), 'Okay, playing Crazy Seal.');
     assert.deepStrictEqual(sent, [{ channel: 'c', text: '!play Crazy Seal', userId: 'u1' }]);
   });
   it('"Adding … to the queue" while music plays', async () => {
-    const { actions } = rig({ nowPlaying: { enabled: true, get: async () => ({ playing: true }) } });
+    const { actions } = rig({ nowPlaying: { enabled: true, get: async () => ({ playing: true }), queue: async () => ({ now_playing: { title: 'Crazy' }, queue: { songs: [] } }) } });
     assert.strictEqual(await actions.musicCommand(play, { channel: 'c', userId: 'u1' }), 'Adding Crazy Seal to the queue.');
+  });
+  it('queued behind a live stream (playing, or queued ahead) → says to skip the stream to hear it', async () => {
+    const stream = { now_playing: { title: 'SomaFM: Groove Salad', stream: true }, queue: { songs: [] } };
+    const { actions } = rig({ nowPlaying: { enabled: true, get: async () => ({ playing: true, stream: true }), queue: async () => stream } });
+    assert.strictEqual(await actions.musicCommand(play, { channel: 'c', userId: 'u1' }),
+      "Adding Crazy Seal to the queue. It's queued behind the SomaFM Groove Salad stream, which keeps playing until it's skipped, so skip the stream to hear it.");
+    const ahead = { now_playing: { title: 'Crazy' }, queue: { songs: [{ position: 1, title: 'SomaFM: Lush', stream: true }] } };
+    const r2 = rig({ nowPlaying: { enabled: true, get: async () => ({ playing: true }), queue: async () => ahead } });
+    assert.match(await r2.actions.musicCommand(play, { channel: 'c', userId: 'u1' }), /behind the SomaFM Lush stream/);
+    const skip = { type: 'music', command: { text: '!skip', ack: 'Skipping.' } };
+    assert.strictEqual(await r2.actions.musicCommand(skip, { channel: 'c', userId: 'u1' }), 'Skipping.', 'only for things that queue');
   });
 });
 

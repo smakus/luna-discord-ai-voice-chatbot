@@ -39,9 +39,28 @@ const cleanTitle = title => String(title || '').split(/\s+\|\s+/)[0].replace(DEC
 
 // "Crazy by Seal" when smakbot knows the track and artist, else the title.
 function songName(np) {
+  // A live stream (SomaFM): the track on it now, from smakbot, and the channel.
+  if (np.stream) {
+    const song = np.track ? (np.artist ? `${np.track} by ${np.artist}` : np.track) : null;
+    return song ? `${song}, on the ${streamLabel(np.title)} stream` : `the ${streamLabel(np.title)} stream`;
+  }
   if (np.track && np.artist) return `${np.track} by ${np.artist}`;
   return cleanTitle(np.title) || 'an unnamed song';
 }
+
+// "SomaFM: Groove Salad" → "SomaFM Groove Salad".
+const streamLabel = title => cleanTitle(String(title || '').replace(/^SomaFM:\s*/i, 'SomaFM ')) || 'radio';
+
+// The live stream songs queued now wait behind (playing now, or queued ahead
+// of the end of the queue), by name, or null. A stream plays until skipped.
+function streamAhead(q) {
+  if (q?.now_playing?.stream) return streamLabel(q.now_playing.title);
+  const queued = (q?.queue?.songs || []).find(s => s.stream);
+  return queued ? streamLabel(queued.title) : null;
+}
+
+// What Luna adds when something was just queued behind a stream.
+const behindStream = name => ` It's queued behind the ${name} stream, which keeps playing until it's skipped, so skip the stream to hear it.`;
 
 // 73 → "1:13".
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -106,6 +125,7 @@ function createNowPlaying({ config, fetch, console }) {
     if (np.artist) parts.push(`artist: ${np.artist}`);
     if (np.track) parts.push(`track: ${np.track}`);
     if (!np.artist && np.uploader) parts.push(`uploaded by ${np.uploader}`);
+    if (np.stream) parts.push('a live radio stream, playing until skipped');
     let line = `Music ${np.paused ? 'paused' : 'playing'} in the voice channel now: ${parts.join(', ')}`;
     if (np.requested_by) line += `, requested by ${np.requested_by}`;
     if (np.duration) line += ` (${clock(np.elapsed || 0)} of ${clock(np.duration)})`;
@@ -256,7 +276,7 @@ function createNowPlaying({ config, fetch, console }) {
     const { now_playing: now, queue: list } = q;
     const lines = [];
     if (now) {
-      let line = `${q.paused ? 'Paused on' : 'Now playing'}: ${cleanTitle(now.title)}`;
+      let line = `${q.paused ? 'Paused on' : 'Now playing'}: ${now.stream ? songName(now) + ' (a live stream: it plays until skipped, so everything queued waits behind it)' : cleanTitle(now.title)}`;
       if (now.requested_by) line += `, requested by ${now.requested_by}`;
       if (now.remaining != null && now.duration) line += ` (${longClock(now.remaining)} left of ${longClock(now.duration)})`;
       lines.push(line + '.');
@@ -283,6 +303,7 @@ function createNowPlaying({ config, fetch, console }) {
         if (s.duration) bits.push(longClock(s.duration));
         if (s.requested_by) bits.push(`requested by ${s.requested_by}`);
         if (s.starts_in != null) bits.push(`starts in ${longClock(s.starts_in)}`);
+        if (s.stream) bits.unshift('live stream, plays until skipped');
         lines.push(`${s.position}. ${cleanTitle(s.title)}${bits.length ? ` (${bits.join(', ')})` : ''}`);
       }
       if (list.count > shown.length) lines.push(`…and ${list.count - shown.length} more.`);
@@ -292,7 +313,7 @@ function createNowPlaying({ config, fetch, console }) {
 
   return { enabled: !!STATUS_URL, get, describe, promptLine, topSongs, describeTop, listForModel,
            topRequests, describeRequests, listRequestsForModel, topRequesters, listRequestersForModel,
-           queue, listQueueForModel, findInQueue };
+           queue, listQueueForModel, findInQueue, streamAhead };
 }
 
-module.exports = { createNowPlaying };
+module.exports = { createNowPlaying, streamAhead, behindStream };

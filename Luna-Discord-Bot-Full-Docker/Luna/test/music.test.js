@@ -473,6 +473,24 @@ const keepAlive = setInterval(() => {}, 1000);
     assert.ok(H.S.logs.some(l => l.includes('[stream-route] no SomaFM channel "chill music" → LLM')));
     assert.ok(H.S.logs.some(l => l.includes('[music] stream_radio: no SomaFM channel "chill music" — nothing sent')));
     ok('channel checked before smakbot: "stream groove salat" → Groove Salad; "stream some chill music" → the LLM, whose non-channel pick is answered with the closest names and not sent'); }
+  { const H = await setup({ LLM_TOOLS: 'true' });
+    const STREAMING = { playing: true, paused: false, repeat: 'off',
+      now_playing: { title: 'SomaFM: Groove Salad', artist: 'Zero Cult', track: 'The Sea and the Rain', requested_by: 'smakus', stream: true, elapsed: 30, duration: null, remaining: null },
+      queue: { count: 0, duration: 0, ends_in: null, unknown_durations: 0, songs: [] } };
+    H.S.queue = STREAMING;
+    H.S.nowPlaying = { playing: true, paused: false, title: 'SomaFM: Groove Salad', artist: 'Zero Cult', track: 'The Sea and the Rain', requested_by: 'smakus', stream: true };
+    const { Readable } = require('stream');
+    const call = async (name, args) => { const res = { body: '', writeHead() { return this; }, end(b = '') { this.body = b; return this; } };
+      const req = Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })]);
+      req.url = '/mcp'; req.method = 'POST'; await H.S.mcpHandler(req, res); return JSON.parse(res.body).result.content[0].text; };
+    assert.strictEqual(await call('play_music', { query: 'Crazy Seal' }), 'Queued "Crazy Seal" with the music bot. It plays after any song already playing. ' +
+      "Note: it waits behind the SomaFM Groove Salad stream, which keeps playing until it's skipped. Tell them to skip the stream to hear it.");
+    assert.match(await call('get_music_queue', {}), /^Now playing: The Sea and the Rain by Zero Cult, on the SomaFM Groove Salad stream \(a live stream: it plays until skipped/);
+    await H.T.handleQuery('what song is this?', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 0);
+    assert.strictEqual(H.S.tts.at(-1).text, 'This is The Sea and the Rain by Zero Cult, on the SomaFM Groove Salad stream, requested by smakus.');
+    await H.T.handleQuery('play Kiss From a Rose', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 1);
+    assert.strictEqual(H.S.tts.at(-1).text, "Adding Kiss From a Rose to the queue. It's queued behind the SomaFM Groove Salad stream, which keeps playing until it's skipped, so skip the stream to hear it.");
+    ok('a stream playing: "what song is this?" names the track on it; songs queued behind it (by "play …" or the LLM) come with "skip the stream to hear it"'); }
   { const H = await textRig(); H.S.nowPlaying = { playing: false };
     await H.say('Luna, stream groove salat'); await H.until(() => postedId(H, '!somafm groove salat') && H.S.replies.length > 0);
     smakbotError(H, postedId(H, '!somafm groove salat'), 'No SomaFM channel called `groove salat`. Use the somafm command alone to list them.');

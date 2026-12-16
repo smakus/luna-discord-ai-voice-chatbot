@@ -25,6 +25,7 @@
 // createActions({ llm, nowPlaying, imageSearch, somafm, sendCommand, console })
 
 const { musicAck } = require('./commands');
+const { streamAhead, behindStream } = require('./now-playing');
 const { claimsMusic, MUSIC_FOLLOWUP, somafmChannel } = require('./llm-tools');
 
 // After a !remove, how long to wait for smakbot's queue to show it before
@@ -65,9 +66,13 @@ function createActions({ llm, nowPlaying = null, imageSearch = null, somafm = nu
   async function musicCommand(what, { channel, guildId = '', userId, report }) {
     // Whether something is already playing, asked before the command changes
     // it: "Adding … to the queue" rather than "playing" then.
-    const np = what.command.queuedAck && music() ? await nowPlaying.get(guildId) : null;
+    // And whether it will wait behind a live stream, which plays until skipped.
+    const ask = what.command.queuedAck && music();
+    const [np, q] = ask ? await Promise.all([nowPlaying.get(guildId), nowPlaying.queue(guildId)]) : [null, null];
     await sendCommand(channel, what.command, userId, report);
-    return musicAck(what.command, np) || '';
+    const ack = musicAck(what.command, np) || '';
+    const stream = streamAhead(q);
+    return ack && stream ? ack + behindStream(stream) : ack;
   }
 
   // ctx: { guildId, userId }
