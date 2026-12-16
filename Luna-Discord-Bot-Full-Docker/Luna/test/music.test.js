@@ -6,7 +6,7 @@ const keepAlive = setInterval(() => {}, 1000);
 (async () => {
   console.log('music tools (LLM → smakbot)');
   { const H = await setup({ LLM_TOOLS: 'true' });
-    assert.ok(H.S.logs.some(l => /\[tools\] play_music, play_top_songs, skip_song, pause_music, resume_music, stop_music, remove_from_queue, stream_radio, get_music_queue, list_streams, list_top_songs, list_top_requesters, post_image, leave_channel, say_in_voice offered to the LLM as mcp\/luna/.test(l)) && H.S.mcpPort === 8895);
+    assert.ok(H.S.logs.some(l => /\[tools\] play_music, play_top_songs, skip_song, pause_music, resume_music, stop_music, remove_from_queue, stream_radio, get_music_queue, list_streams, list_top_streams, list_top_songs, list_top_requesters, post_image, leave_channel, say_in_voice offered to the LLM as mcp\/luna/.test(l)) && H.S.mcpPort === 8895);
     H.S.llmRequests.length = 0; H.S.llmScript = [...sse('Sure thing!'), ...MUSIC_CALL('play_music', { query: 'chill lo-fi' }), ...sse('Coming right up.')];
     await H.T.handleQuery('put on something chill', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(200);
     assert.deepStrictEqual(H.S.llmRequests[0].integrations.map(i => i.id || i.server_label), ['tavily', 'mcp/luna'], 'search and the music tools');
@@ -407,8 +407,10 @@ const keepAlive = setInterval(() => {}, 1000);
       ['stream', '!somafm groove salad'], ['stream some radio', '!somafm groove salad'],
       ['play groove salad on somafm', '!somafm groove salad'], ['play some SomaFM', '!somafm groove salad'], ['put on some soma fm', '!somafm groove salad'],
       ['stream https://radio.test/live.mp3', '!stream https://radio.test/live.mp3'],
+      ['can you play groove salad on some fm?', '!somafm groove salad'], ['stream, groove salad.', '!somafm groove salad'], ['Stream: secret agent', '!somafm secret agent'],
       ['play groove salad', '!play groove salad']]) assert.strictEqual(cmd(q), want, q);
-    for (const q of ['stream of consciousness meaning', 'what streams are available?']) assert.strictEqual(cmd(q), null, q);
+    for (const q of ['stream of consciousness meaning', 'stream, of course', 'what streams are available?']) assert.strictEqual(cmd(q), null, q);
+    assert.strictEqual(cmd('play some Fleetwood Mac'), '!play some Fleetwood Mac');
     H.S.llmRequests.length = 0;
     await H.T.handleQuery('stream groove salad', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 0);
     assert.ok(H.S.sends.includes('!summon') && H.S.sends.includes('!somafm groove salad') && H.S.llmRequests.length === 0, H.S.sends.join(' | '));
@@ -491,6 +493,19 @@ const keepAlive = setInterval(() => {}, 1000);
     await H.T.handleQuery('play Kiss From a Rose', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 1);
     assert.strictEqual(H.S.tts.at(-1).text, "Adding Kiss From a Rose to the queue. It's queued behind the SomaFM Groove Salad stream, which keeps playing until it's skipped, so skip the stream to hear it.");
     ok('a stream playing: "what song is this?" names the track on it; songs queued behind it (by "play …" or the LLM) come with "skip the stream to hear it"'); }
+  { const H = await setup({ LLM_TOOLS: 'true' });
+    H.S.topStreams = [{ channel: 'groovesalad', title: 'Groove Salad', plays: 4, minutes: 152, top_listener: 'smakus' },
+                      { channel: 'secretagent', title: 'Secret Agent', plays: 1, minutes: 45, top_listener: null }];
+    const { Readable } = require('stream');
+    const call = async args => { const res = { body: '', writeHead() { return this; }, end(b = '') { this.body = b; return this; } };
+      const req = Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_top_streams', arguments: args } })]);
+      req.url = '/mcp'; req.method = 'POST'; await H.S.mcpHandler(req, res); return JSON.parse(res.body).result.content[0].text; };
+    assert.strictEqual(await call({}), 'The radio channels listened to most here (SomaFM), most first. These are streams, counted apart from song plays:\n' +
+      '1. Groove Salad: 4 times, 2:32:00 in all, mostly asked for by smakus\n2. Secret Agent: 1 time, 45:00 in all');
+    assert.ok(H.S.topStreamsAsked.at(-1).endsWith('count=5'), 'default 5');
+    H.S.topStreams = []; assert.match(await call({ count: 3 }), /^No radio streams have been listened to here yet/);
+    H.S.musicDown = true; assert.match(await call({}), /could not be reached.*Say so\.$/);
+    ok('LLM tool list_top_streams: this server\'s most streamed channels from smakbot\'s /top-streams (default 5); none yet / unreachable said plainly'); }
   { const H = await textRig(); H.S.nowPlaying = { playing: false };
     H.S.streamFails = true;   // smakbot plays nothing
     await H.say('Luna, stream groove salat'); await H.until(() => postedId(H, '!somafm groove salat'));

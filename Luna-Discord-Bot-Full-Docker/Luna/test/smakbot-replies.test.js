@@ -4,14 +4,14 @@ const { describe, it } = require('node:test');
 const assert = require('assert');
 const { createSmakbotReplies, asked, replyText } = require('../smakbot-replies');
 
-function rig({ timeoutMs = 1000 } = {}) {
+function rig({ timeoutMs = 1000, acceptedMs, now } = {}) {
   const said = [], resent = [], logs = [];
   let n = 0;
   const replies = createSmakbotReplies({
     console: { log: m => logs.push(m), warn: m => logs.push(m) },
     isSmakbot: author => !!author?.bot && /smakbot/i.test(author.username || ''),
     resend: async (channel, text) => { resent.push(text); return { id: 'r' + (++n), content: text }; },
-    timeoutMs,
+    timeoutMs, acceptedMs, now,
   });
   const track = (id, text) => replies.track({ id, content: text }, { channel: 'c', command: { text }, report: t => said.push(t) });
   // smakbot's error reply: an embed titled "Error", the text in a code block.
@@ -21,6 +21,39 @@ function rig({ timeoutMs = 1000 } = {}) {
 }
 
 describe('smakbot replies', () => {
+  const smakbotSays = (R, embed, to) => R.replies.onMessage({ author: { bot: true, username: 'smakbot' }, reference: to ? { messageId: to } : undefined, content: '', embeds: [embed] });
+  const FAILED = { title: 'Error', description: 'Playback failed for song `Seal - Crazy` due to an error:\n```\nERROR: [youtube] x: HTTP Error 403: Forbidden\n```' };
+  it('accepted, then "Playback failed" later (a new message, not a reply) → "smakbot couldn\'t play <title>: <why>"', () => {
+    const R = rig();
+    R.track('m1', '!play crazy seal --for=<@1>');
+    smakbotSays(R, { title: 'Enqueued', description: 'Enqueued `Seal - Crazy` to be played.\nPosition in queue: 3' }, 'm1');
+    assert.deepStrictEqual(R.said, []); assert.strictEqual(R.replies.accepted, 1);
+    assert.strictEqual(smakbotSays(R, FAILED), true);
+    assert.deepStrictEqual(R.said, ["smakbot couldn't play Seal - Crazy: ERROR: [youtube] x: HTTP Error 403: Forbidden"]);
+    assert.strictEqual(R.replies.accepted, 0, 'reported once');
+    assert.strictEqual(smakbotSays(R, FAILED), false, 'a second one is not Luna\'s to report');
+  });
+  it('"Playback failed" for a song Luna didn\'t queue, or accepted too long ago → not hers, nothing said', () => {
+    let t = 0; const R = rig({ acceptedMs: 1000, now: () => t });
+    assert.strictEqual(smakbotSays(R, FAILED), false);
+    R.track('m1', '!play crazy seal');
+    smakbotSays(R, { title: 'Enqueued', description: 'Enqueued `Seal - Crazy` to be played.' }, 'm1');
+    t = 5000;
+    assert.strictEqual(smakbotSays(R, FAILED), false); assert.deepStrictEqual(R.said, []);
+  });
+  it('a stream smakbot started ("Now streaming `SomaFM: Groove Salad`") is remembered too', () => {
+    const R = rig();
+    R.track('m1', '!somafm Groove Salad');
+    smakbotSays(R, { title: 'Now', description: 'Now streaming `SomaFM: Groove Salad` (ambient): chill.' }, 'm1');
+    smakbotSays(R, { title: 'Error', description: 'Playback failed for song `SomaFM: Groove Salad` due to an error:\n```\nboom\n```' });
+    assert.deepStrictEqual(R.said, ["smakbot couldn't play SomaFM: Groove Salad: boom"]);
+  });
+  it('skip with nothing playing → "smakbot couldn\'t skip: …"', () => {
+    const R = rig();
+    R.track('m1', '!skip');
+    R.error('m1', "Can't skip! The player is not playing!");
+    assert.deepStrictEqual(R.said, ["smakbot couldn't skip: Can't skip! The player is not playing!"]);
+  });
   it('not found → "Sorry, smakbot couldn\'t find <song>." to the asker (the --for credit left out)', () => {
     const R = rig();
     R.track('m1', '!play Hydination Theme --for=<@189231634736873473>');

@@ -72,6 +72,9 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
         return listStreamsForModel([]);
       }
     },
+    // Asks smakbot which radio channels are streamed most here.
+    list_top_streams: async ({ count }) => nowPlaying.listTopStreamsForModel(
+      await nowPlaying.topStreams(between(count, 1, 50, 5))),
     // Asks smakbot who requests the most.
     list_top_requesters: async ({ count }) => nowPlaying.listRequestersForModel(
       await nowPlaying.topRequesters(between(count, 1, 50, 5))),
