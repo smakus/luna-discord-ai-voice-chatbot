@@ -3,7 +3,7 @@
 // What a question is, before any LLM sees it — the same for voice and text:
 //
 //   route(question, { voice }) →
-//     { type: 'music', command }   play/skip/stop, straight to smakbot
+//     { type: 'music', command }   play/stream/skip/stop, straight to smakbot
 //     { type: 'leave' }            "leave", "bye" (by voice only)
 //     { type: 'say' }              "say … in the voice channel" (typed only)
 //     { type: 'now-playing' }      "what song is this?" (answered from smakbot)
@@ -16,7 +16,7 @@
 // whether smakbot is summoned first, and what Luna says about it (or null).
 
 const { stripWakeWord } = require('./voice-input');
-const { smakbotCommandFor } = require('./llm-tools');
+const { smakbotCommandFor, somafmChannel } = require('./llm-tools');
 
 // ─── Smakbot commands ─────────────────────────────────────────────────────────
 //
@@ -61,6 +61,18 @@ const SMAKBOT_COMMANDS = [
     summon:  true,
   },
   {
+    // SomaFM radio through smakbot's !somafm: "stream groove salad", "stream
+    // secret agent on SomaFM", "play groove salad on SomaFM", "play some
+    // SomaFM", a bare "stream" (Groove Salad). Typed, "stream <URL>" is
+    // smakbot's own !stream. Before 'play', so a SomaFM "play" isn't a search.
+    name:    'stream',
+    pattern: /^(?:stream(?!\s+of\b)(?:\s+(?:some|me|us))?(?:\s+(.+?))?|(?:play|put\s+on)\s+(?:some\s+)?(.*?\bsoma\s?fm\b.*?))[\s,.!?]*$/i,
+    build:   arg => /^https?:\/\/\S+$/i.test(arg || '') ? `!stream ${arg}` : `!somafm ${somafmChannel(arg)}`,
+    ack:     arg => `Okay, streaming ${streamName(arg)}.`,
+    queued:  arg => `Adding ${streamName(arg)} to the queue.`,
+    summon:  true,
+  },
+  {
     name:        'play',
     pattern:     /^play(?:\s+(?:the\s+)?(?:song|music|track))?[,.]?\s+(.+)$/i,
     requiresArg: true,
@@ -102,6 +114,12 @@ const SMAKBOT_COMMANDS = [
     ack:     () => 'Resuming.',
   },
 ];
+
+// What Luna calls a stream: "SomaFM Groove Salad", "SomaFM Secret Agent", "that stream" (a URL).
+function streamName(arg) {
+  if (/^https?:\/\//i.test(arg || '')) return 'that';
+  return `SomaFM ${somafmChannel(arg).replace(/\b\w/g, c => c.toUpperCase())}`;
+}
 
 // Polite wrapping around a command: "can you play …", "Luna, could you please
 // skip this song", "stop the music for me please". Stripped before the
@@ -294,7 +312,7 @@ function toolCommand(tool, args) {
 // smakbot credits it to them rather than to Luna ("added by", now playing).
 // It is a mention, which Discord shows as "@name", sent without pinging them.
 async function sendSmakbotCommand(channel, command, { musicBotPresent = false, console, requesterId = null }) {
-  const forSomeone = /^!play/.test(command.text) && /^\d{5,25}$/.test(String(requesterId || ''));
+  const forSomeone = /^!(?:play\w*|somafm|stream)\b/.test(command.text) && /^\d{5,25}$/.test(String(requesterId || ''));
   command = forSomeone ? { ...command, text: `${command.text} --for=<@${requesterId}>` } : command;
   console.log(`Smakbot command: ${command.text}`);
   if (!musicBotPresent && command.summon) {

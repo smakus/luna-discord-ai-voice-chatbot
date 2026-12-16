@@ -80,6 +80,7 @@ describe('smakbot replies', () => {
   it('helpers: what was asked for; the words of an embed or plain-text reply', () => {
     assert.strictEqual(asked('!play Hire Nation Anthem --for=<@7533>'), 'Hire Nation Anthem');
     assert.strictEqual(asked('!playtop 5'), '');
+    assert.strictEqual(asked('!somafm groove salad --for=<@7533>'), 'groove salad');
     assert.strictEqual(replyText({ content: 'Error: x', embeds: [] }), 'Error: x');
     assert.strictEqual(replyText({ content: '', embeds: [{ title: 'Error', description: '```text\nboom\n```' }] }), 'Error\nboom');
   });

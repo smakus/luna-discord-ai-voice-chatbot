@@ -1,6 +1,7 @@
 // ─── Tools for the LLM ────────────────────────────────────────────────────────
 //
 // Things the LLM can make Luna do: play, skip, pause, resume and stop music through smakbot,
+// stream SomaFM radio (and list its channels),
 // look up the most played songs, leave the voice channel, and (from text chat) say something in it. The
 // fixed commands in commands.js ("play …", "skip", "stop", "leave") handle the
 // plain requests instantly, before the LLM; these tools cover everything else ("put on something chill", "we're
@@ -93,8 +94,44 @@ const MUSIC_TOOLS = [
       required: ['position', 'title'],
     },
     run: () => 'The music queue is not available right now, so nothing was removed. Say so.',
+  },  {
+    // smakbot's !somafm: SomaFM internet radio, queued as a live stream.
+    name: 'stream_radio',
+    description: 'Stream an internet radio channel from SomaFM through the music bot (queued after the ' +
+      'current song if music is playing, and it plays until skipped). Use it when someone asks to stream ' +
+      'something or for a radio station or channel: "stream groove salad", "put on Secret Agent", "play ' +
+      'some SomaFM", "put on internet radio". The channel is a SomaFM channel name, e.g. "groove salad", ' +
+      '"secret agent", "drone zone", "beat blender", "lush", "deep space one". For a mood or style ("spy ' +
+      'music radio", "chill radio") call list_streams first and pick the channel that fits. With no ' +
+      'channel named, use "groove salad". Not for songs, artists or albums: play_music plays those.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        channel: { type: 'string', description: 'The SomaFM channel name, e.g. "groove salad"' },
+      },
+    },
+    run: ({ channel }) => `Streaming SomaFM ${String(channel || '').trim() || 'Groove Salad'} with the music bot. ` +
+      'It plays after any song already playing.',
   },
 ];
+
+// Read-only: which radio streams there are ("what streams are available?",
+// "what radio can you play?"). tools-server.js replaces run() with one that
+// reads SomaFM's channel list (somafm.js).
+const STREAMS_TOOL = {
+  name: 'list_streams',
+  description: 'Look up the radio streams the music bot can play: SomaFM internet radio channels, the most ' +
+    'listened to right now first, each with its genre and a description. Use it when someone asks what ' +
+    'streams, radio stations or channels are available, or before stream_radio when they ask for a mood or ' +
+    'style of radio rather than a channel by name.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      count: { type: 'integer', description: 'How many channels (default 8, at most 60)', minimum: 1, maximum: 60 },
+    },
+  },
+  run: () => 'The list of streams is not available right now.',
+};
 
 // Read-only: which songs are played most, without playing anything ("is
 // Tom Sawyer in our top ten?", "what do we listen to most?"). index.js
@@ -193,13 +230,23 @@ const SAY_TOOL = {
   run: () => 'Said in the voice channel.',
 };
 
-const LLM_TOOLS = [...MUSIC_TOOLS, QUEUE_TOOL, TOP_TOOL, REQUESTERS_TOOL, IMAGE_TOOL, LEAVE_TOOL, SAY_TOOL];
+const LLM_TOOLS = [...MUSIC_TOOLS, QUEUE_TOOL, STREAMS_TOOL, TOP_TOOL, REQUESTERS_TOOL, IMAGE_TOOL, LEAVE_TOOL, SAY_TOOL];
 const LLM_TOOL_NAMES = new Set(LLM_TOOLS.map(t => t.name));
 // Which are offered where: leaving makes sense only by voice, saying
 // something in voice only from text.
-const VOICE_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, LEAVE_TOOL.name]);
-const TEXT_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, SAY_TOOL.name]);
+const VOICE_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, STREAMS_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, LEAVE_TOOL.name]);
+const TEXT_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, STREAMS_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, SAY_TOOL.name]);
 const MUSIC_TOOL_NAMES = new Set(MUSIC_TOOLS.map(t => t.name));
+
+// The SomaFM channel as smakbot's !somafm takes it: "SomaFM's Groove Salad
+// station" → "Groove Salad"; nothing left → the default, Groove Salad.
+function somafmChannel(said) {
+  const name = String(said || '')
+    .replace(/["“”`]/g, '')
+    .replace(/\b(?:on|from|off)\s+soma\s?fm\b|\bsoma\s?fm(?:'s)?\b|\b(?:the|internet|radio|station|channel|stream)\b/gi, ' ')
+    .replace(/[\s,.!?]+/g, ' ').trim();
+  return name || 'groove salad';
+}
 
 // The smakbot command for a tool call: { text, summon }, or null.
 function smakbotCommandFor(tool, args = {}) {
@@ -211,6 +258,7 @@ function smakbotCommandFor(tool, args = {}) {
     const n = Math.min(50, Math.max(1, Math.round(Number(args.count)) || 10));
     return { text: `!playtop ${n}`, summon: true };
   }
+  if (tool === 'stream_radio') return { text: `!somafm ${somafmChannel(args.channel)}`, summon: true };
   if (tool === 'skip_song') return { text: '!skip', summon: false };
   if (tool === 'stop_music') return { text: '!stop', summon: false };
   if (tool === 'pause_music') return { text: '!pause', summon: false };
@@ -241,5 +289,5 @@ const MUSIC_FOLLOWUP = '(A note from the system, not from the person: your reply
   'for music to be played or queued, call play_music now, once for each song you named, and write nothing ' +
   'else. Only if they did not ask for any music, reply with just: no.)';
 
-module.exports = { LLM_TOOLS, LLM_TOOL_NAMES, VOICE_TOOL_NAMES, TEXT_TOOL_NAMES, MUSIC_TOOL_NAMES, smakbotCommandFor,
+module.exports = { LLM_TOOLS, LLM_TOOL_NAMES, VOICE_TOOL_NAMES, TEXT_TOOL_NAMES, MUSIC_TOOL_NAMES, smakbotCommandFor, somafmChannel,
                    claimsMusic, MUSIC_FOLLOWUP };

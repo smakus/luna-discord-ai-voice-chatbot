@@ -9,15 +9,16 @@
 // Offering them, and leaving them out while LM Studio can't reach them, is
 // answer-llm.js's job.
 //
-// startToolsServer({ config, console, http, session, nowPlaying, imageSearch })
+// startToolsServer({ config, console, http, session, nowPlaying, imageSearch, somafm })
 
 const { createMcpServer } = require('./mcp-server');
 const { LLM_TOOLS, LLM_TOOL_NAMES } = require('./llm-tools');
 const { TOOLS_PLUGIN_ID } = require('./answer-llm');
+const { listForModel: listStreamsForModel } = require('./somafm');
 
 const between = (value, lo, hi, fallback) => Math.min(hi, Math.max(lo, Math.round(Number(value)) || fallback));
 
-function startToolsServer({ config, console, http, session, nowPlaying, imageSearch }) {
+function startToolsServer({ config, console, http, session, nowPlaying, imageSearch, somafm }) {
   const PORT = config.LUNA_MCP_PORT;
   // The tools whose answer to the model depends on what's going on; the rest
   // answer with their fixed run() (llm-tools.js).
@@ -46,6 +47,15 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
       return found
         ? `Removing "${found.title}" (number ${found.position} in the queue).`
         : `"${title}" is not in the queue (any more), so nothing was removed. Say so.`;
+    },
+    // SomaFM's channels, most listened to first (somafm.js).
+    list_streams: async ({ count }) => {
+      try {
+        return listStreamsForModel(await somafm.top(between(count, 1, 60, 8)), (await somafm.channels()).length);
+      } catch (err) {
+        console.warn(`[tools] list_streams: SomaFM channel list failed: ${err.message}`);
+        return listStreamsForModel([]);
+      }
     },
     // Asks smakbot who requests the most.
     list_top_requesters: async ({ count }) => nowPlaying.listRequestersForModel(

@@ -8,6 +8,7 @@
 //   - not in a voice channel (Discord dropped it a moment before; seen live)
 //                        → summon it and send the command again, silently,
 //                          once; only if that fails too is it reported
+//   - no such SomaFM channel (!somafm) → "SomaFM doesn't have a channel called …"
 //   - no play counts yet (!playtop) → "smakbot doesn't have any most-played
 //                          songs yet."
 //   - anything else      → "smakbot couldn't play that: <its message>."
@@ -24,6 +25,7 @@
 const NOT_FOUND    = /search returned no results|no results found|could not find|couldn't find/i;
 const NOT_IN_VOICE = /not in a voice channel|use the summon command/i;
 const NO_TOP       = /no songs have play counts yet/i;
+const NO_CHANNEL   = /no somafm channel called/i;
 
 // The words of an error reply: smakbot sends an embed (title "Error", the text
 // in a code block), or plain text when its UseEmbeds is off.
@@ -38,9 +40,10 @@ function isError(message) {
     NOT_FOUND.test(replyText(message)) || NOT_IN_VOICE.test(replyText(message));
 }
 
-// What was asked for, from the command: "!play Hydination Theme --for=<@…>" → "Hydination Theme".
+// What was asked for, from the command: "!play Hydination Theme --for=<@…>" → "Hydination Theme"
+// (also "!somafm groove salad" → "groove salad").
 function asked(text) {
-  const m = /^!play\s+([\s\S]*?)(?:\s+--for=\S+)?\s*$/i.exec(String(text || ''));
+  const m = /^!(?:play|somafm|stream)\s+([\s\S]*?)(?:\s+--for=\S+)?\s*$/i.exec(String(text || ''));
   return m ? m[1].trim() : '';
 }
 
@@ -77,6 +80,7 @@ function createSmakbotReplies({ console, isSmakbot, resend, timeoutMs = 30000 })
     }
     let say;
     if (NOT_FOUND.test(text)) say = what ? `Sorry, smakbot couldn't find ${what}.` : "Sorry, smakbot couldn't find that.";
+    else if (NO_CHANNEL.test(text)) say = what ? `SomaFM doesn't have a channel called ${what}.` : "SomaFM doesn't have that channel.";
     else if (NO_TOP.test(text)) say = "smakbot doesn't have any most-played songs yet.";
     else if (NOT_IN_VOICE.test(text)) say = "smakbot isn't in the voice channel, and I couldn't bring it in.";
     else say = `smakbot couldn't ${/^!remove\b/i.test(entry.command.text) ? 'remove' : 'play'} that: ${text.replace(/^error\s*/i, '').replace(/\s+/g, ' ').slice(0, 200)}`;

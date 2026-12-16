@@ -22,6 +22,7 @@ const { createWakeLog } = require('./wake-log');
 const { createLlm } = require('./answer-llm');
 const { createNowPlaying } = require('./now-playing');
 const { createImageSearch } = require('./image-search');
+const { createSomaFm } = require('./somafm');
 const { createTextCommands } = require('./text-commands');
 const { createAutoJoin, named } = require('./auto-join');
 const { startToolsServer } = require('./tools-server');
@@ -46,6 +47,7 @@ const { fetchTTS, fetchTTSInVoice, checkVoice, describeTTS, expressivePrompt, ch
 // names the song in the LLM's prompt while one plays.
 const nowPlaying = createNowPlaying({ config, fetch, console });
 const imageSearch = createImageSearch({ config, fetch, console });
+const somafm = createSomaFm({ fetch });
 
 // Talking to LM Studio: model, prompt, memory, search and tool offers (answer-llm.js).
 const llm = createLlm({ config, fetch, console, expressivePrompt, nameOf,
@@ -150,7 +152,7 @@ client.on(Events.ClientReady, async () => {
   console.log(`[tts] ${describeTTS()}`);
   announcer.describeCustomGreetings();
   console.log(`[search] web search: ${llm.describeSearch()}`);
-  if (config.LLM_TOOLS) startToolsServer({ config, console, http, session, nowPlaying, imageSearch });
+  if (config.LLM_TOOLS) startToolsServer({ config, console, http, session, nowPlaying, imageSearch, somafm });
   ready = true;
   autoJoin.check();
   autoJoin.schedule();
@@ -186,7 +188,7 @@ function leaveOnRequest(userId) {
 async function sendSmakbotCommand(channel, command, requesterId = null, report = null) {
   const musicBotPresent = !!session.channel?.members?.some(m => m.user.username.toLowerCase().includes('smakbot'));
   const sent = await postSmakbotCommand(channel, command, { musicBotPresent, console, requesterId });
-  if (report && /^!(?:play|remove)\b/.test(command.text)) smakbotReplies.track(sent, { channel, command: { ...command, text: sent?.content || command.text }, report });
+  if (report && /^!(?:play|remove|somafm|stream)\b/.test(command.text)) smakbotReplies.track(sent, { channel, command: { ...command, text: sent?.content || command.text }, report });
   return sent;
 }
 
