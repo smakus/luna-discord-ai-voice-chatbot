@@ -497,7 +497,7 @@ const keepAlive = setInterval(() => {}, 1000);
     await H.say('Luna, put on Jazz24'); await H.until(() => postedId(H, '!stream https://www.jazz24.org/'));
     smakbotError(H, postedId(H, '!stream https://www.jazz24.org/'), "Couldn't get the stream for Jazz24.");
     await H.until(() => H.S.replies.length > 1, 15000);
-    assert.deepStrictEqual(H.S.replies.map(r => r.content ?? r), ['Starting Jazz24.', "smakbot couldn't start that stream: Couldn't get the stream for Jazz24."]);
+    assert.deepStrictEqual(H.S.replies.map(r => r.content ?? r), ['Starting Jazz24.', "Sorry, smakbot couldn't start that stream: the station's stream couldn't be reached."]);
     await H.wait(11000); assert.strictEqual(H.S.replies.length, 2, 'its own error said it: no second "couldn\'t start"');
     ok('smakbot can\'t start a station → its reason passed on; never "streaming", and not said twice'); }
   { const H = await textRig({ LLM_TOOLS: 'true' }); H.S.nowPlaying = { playing: false };

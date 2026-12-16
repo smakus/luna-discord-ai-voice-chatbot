@@ -88,8 +88,8 @@ describe("the LLM's stream_radio: smakbot's station, sent by its URL, confirmed"
     assert.deepStrictEqual(r.said, ["Sorry, smakbot couldn't start SomaFM Drone Zone."]);
   });
   it('smakbot already said why (its error reply) → nothing more', async () => {
-    const r = await streamRadio(smakbot(NOTHING), { station: 'Jazz24' }, { onSend: report => report("smakbot couldn't start that stream: x") });
-    assert.deepStrictEqual(r.said, ["smakbot couldn't start that stream: x"]);
+    const r = await streamRadio(smakbot(NOTHING), { station: 'Jazz24' }, { onSend: report => report("Sorry, smakbot couldn't start that stream.") });
+    assert.deepStrictEqual(r.said, ["Sorry, smakbot couldn't start that stream."]);
   });
   it('no such station, or smakbot unreachable → nothing sent (the tool\'s answer told the model)', async () => {
     const miss = await streamRadio(smakbot(NOTHING), { station: 'chill music' });

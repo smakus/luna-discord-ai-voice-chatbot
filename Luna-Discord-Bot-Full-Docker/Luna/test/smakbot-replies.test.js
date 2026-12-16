@@ -2,7 +2,7 @@
 // Run: npm test   (see docs/DEVELOPMENT.md)
 const { describe, it } = require('node:test');
 const assert = require('assert');
-const { createSmakbotReplies, asked, replyText } = require('../smakbot-replies');
+const { createSmakbotReplies, asked, replyText, reason, spokenTitle } = require('../smakbot-replies');
 
 function rig({ timeoutMs = 1000, acceptedMs, now } = {}) {
   const said = [], resent = [], logs = [];
@@ -29,7 +29,7 @@ describe('smakbot replies', () => {
     smakbotSays(R, { title: 'Enqueued', description: 'Enqueued `Seal - Crazy` to be played.\nPosition in queue: 3' }, 'm1');
     assert.deepStrictEqual(R.said, []); assert.strictEqual(R.replies.accepted, 1);
     assert.strictEqual(smakbotSays(R, FAILED), true);
-    assert.deepStrictEqual(R.said, ["smakbot couldn't play Seal - Crazy: ERROR: [youtube] x: HTTP Error 403: Forbidden"]);
+    assert.deepStrictEqual(R.said, ["Sorry, smakbot couldn't play Seal - Crazy: YouTube wouldn't let it download."]);
     assert.strictEqual(R.replies.accepted, 0, 'reported once');
     assert.strictEqual(smakbotSays(R, FAILED), false, 'a second one is not Luna\'s to report');
   });
@@ -46,13 +46,34 @@ describe('smakbot replies', () => {
     R.track('m1', '!stream https://somafm.com/groovesalad/');
     smakbotSays(R, { title: 'Now', description: 'Now streaming `SomaFM: Groove Salad` (ambient): chill.' }, 'm1');
     smakbotSays(R, { title: 'Error', description: 'Playback failed for song `SomaFM: Groove Salad` due to an error:\n```\nboom\n```' });
-    assert.deepStrictEqual(R.said, ["smakbot couldn't play SomaFM: Groove Salad: boom"]);
+    assert.deepStrictEqual(R.said, ["Sorry, smakbot couldn't play SomaFM Groove Salad."]);
+  });
+  it('errors are paraphrased, never read out (December 2026: yt-dlp\'s whole "Requested format is not available. Use --list-formats …")', () => {
+    const R = rig();
+    for (const [title, raw] of [
+      ['Vince Guaraldi Trio - Linus And Lucy', 'Error in yt-dlp while downloading media data: ERROR: [youtube] x6zypc_LhnM: Requested format is not available. Use --list-formats for a list of available formats'],
+      ['Charlie Brown Christmas  - (1 Hour)  Full Album #charliebrownchristmas #relax #holidays Enjoy!', 'Error in yt-dlp while downloading media data: ERROR: [youtube] PZtrgRejwG0: Requested format is not available.'],
+    ]) {
+      R.track('m-' + title, '!play x');
+      smakbotSays(R, { title: 'Enqueued', description: `Enqueued \`${title}\` to be played.` }, 'm-' + title);
+      smakbotSays(R, { title: 'Error', description: `Playback failed for song \`${title}\` due to an error:\n\`\`\`\n${raw}\n\`\`\`` });
+    }
+    assert.deepStrictEqual(R.said, ["Sorry, smakbot couldn't play Vince Guaraldi Trio - Linus And Lucy: YouTube wouldn't let it download.",
+                                    "Sorry, smakbot couldn't play Charlie Brown Christmas: YouTube wouldn't let it download."]);
+    assert.ok(R.logs.some(l => l.includes('Requested format is not available. Use --list-formats')), 'the full error is still logged');
+    assert.strictEqual(reason('ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot'), 'YouTube blocked it as a bot');
+    assert.strictEqual(reason('ERROR: [youtube] x: Sign in to confirm your age'), 'YouTube has it age-restricted');
+    assert.strictEqual(reason('ERROR: [youtube] x: Video unavailable'), "that video isn't available");
+    assert.strictEqual(reason("Couldn't get the stream for Jazz24."), "the station's stream couldn't be reached");
+    assert.strictEqual(reason('something odd'), null);
+    assert.strictEqual(spokenTitle('The Buggles - Video Killed the Radio Star'), 'The Buggles - Video Killed the Radio Star');
+    assert.strictEqual(spokenTitle('Seal - Crazy (Official Music Video)'), 'Seal - Crazy');
   });
   it('skip with nothing playing → "smakbot couldn\'t skip: …"', () => {
     const R = rig();
     R.track('m1', '!skip');
     R.error('m1', "Can't skip! The player is not playing!");
-    assert.deepStrictEqual(R.said, ["smakbot couldn't skip: Can't skip! The player is not playing!"]);
+    assert.deepStrictEqual(R.said, ["Sorry, smakbot couldn't skip: nothing is playing."]);
   });
   it('not found → "Sorry, smakbot couldn\'t find <song>." to the asker (the --for credit left out)', () => {
     const R = rig();
@@ -87,13 +108,13 @@ describe('smakbot replies', () => {
     R.track('m2', '!play some 4 hour mix');
     R.error('m2', 'Song cannot be played due to length. (14400s > 1800s)');
     assert.deepStrictEqual(R.said, ["smakbot doesn't have any most-played songs yet.",
-      "smakbot couldn't play that: Song cannot be played due to length. (14400s > 1800s)"]);
+      "Sorry, smakbot couldn't play that: it's longer than smakbot's 30-minute limit."]);
   });
   it('a !remove that fails (no permission) → "smakbot couldn\'t remove that: …"', () => {
     const R = rig();
     R.track('m1', '!remove 3');
     R.error('m1', 'You do not have the permission to remove that entry from the queue.');
-    assert.deepStrictEqual(R.said, ["smakbot couldn't remove that: You do not have the permission to remove that entry from the queue."]);
+    assert.deepStrictEqual(R.said, ["Sorry, smakbot couldn't remove that: I'm not allowed to."]);
   });
   it('replies to other messages, from other bots or people, are not ours', () => {
     const R = rig();
