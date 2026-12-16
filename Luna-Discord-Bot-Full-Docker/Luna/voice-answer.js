@@ -30,9 +30,9 @@ const { isBareWake, confirmWake, isJunkTranscript, nearWakePhrase } = require('.
 const { shuffle, fillPhrase, speakableName } = require('./phrases');
 
 function createVoiceAnswerer({ config, console, llm, playback, session, whisper, fetchTTS, sendCommand, leave, expectQuestion, nowPlaying,
-                               imageSearch = null, somafm = null, nameOf = id => id, wakeLog = { record() {} } }) {
+                               imageSearch = null, nameOf = id => id, wakeLog = { record() {} } }) {
   // What's the same as in text chat: music commands, smakbot's answers, tool calls (actions.js).
-  const actions = createActions({ llm, nowPlaying, imageSearch, somafm, sendCommand, console });
+  const actions = createActions({ llm, nowPlaying, imageSearch, sendCommand, console });
   // ─── Settings ───────────────────────────────────────────────────────────────
 
   // A bare "hey Luna" (nothing followed, even after WAKE_LISTEN_MS): she asks
@@ -461,7 +461,7 @@ function createVoiceAnswerer({ config, console, llm, playback, session, whisper,
   }
 
   async function handleQuery(query, connection, channel, t0 = Date.now(), userId = 'unknown') {
-    const what = route(query, { voice: true, tools: config.LLM_TOOLS, streamChannel: name => somafm?.lookup(name), log: line => console.log(`[${nameOf(userId)}] ${line}`) });
+    const what = route(query, { voice: true, tools: config.LLM_TOOLS, log: line => console.log(`[${nameOf(userId)}] ${line}`) });
     if (await answerFixed(what, { connection, channel, userId })) return;
 
     // Supersede only this speaker's own pending response. Anyone else's queued

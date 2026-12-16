@@ -1,7 +1,7 @@
 // ─── Tools for the LLM ────────────────────────────────────────────────────────
 //
 // Things the LLM can make Luna do: play, skip, pause, resume and stop music through smakbot,
-// stream SomaFM radio (and list its channels),
+// stream internet radio stations (and list them),
 // look up the most played songs, leave the voice channel, and (from text chat) say something in it. The
 // fixed commands in commands.js ("play …", "skip", "stop", "leave") handle the
 // plain requests instantly, before the LLM; these tools cover everything else ("put on something chill", "we're
@@ -32,7 +32,7 @@ const MUSIC_TOOLS = [
       'queued if you call this tool. Only when someone asks for music to be played: a question about ' +
       'songs ("what are Toto\'s top three songs?", "what are Ray Charles\'s biggest hits?", "who sang this?") is ' +
       'answered in words, nothing played. This is the default for music, moods included ("put on something ' +
-      'chill" is songs from here); only when they say stream, radio, station or SomaFM is it stream_radio.',
+      'chill" is songs from here); only when they say stream, radio or station, or name a radio station, is it stream_radio.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -101,44 +101,46 @@ const MUSIC_TOOLS = [
     },
     run: () => 'The music queue is not available right now, so nothing was removed. Say so.',
   },  {
-    // smakbot's !somafm: SomaFM internet radio, queued as a live stream.
+    // An internet radio station (any provider smakbot knows: SomaFM's
+    // channels, Jazz24, …), queued as a live stream with smakbot's !stream.
     name: 'stream_radio',
-    description: 'Stream an internet radio channel from SomaFM through the music bot (queued after the ' +
-      'current song if music is playing, and it plays until skipped). Use it when someone asks to stream ' +
-      'something or for a radio station or channel: "stream groove salad", "put on Secret Agent", "play ' +
-      'some SomaFM", "put on internet radio". The channel is a SomaFM channel name, e.g. "groove salad", ' +
-      '"secret agent", "drone zone", "beat blender", "lush", "deep space one". For a mood or style ("spy ' +
-      'music radio", "chill radio") call list_streams first and pick the channel that fits. With no ' +
-      'channel named, use "groove salad". Only when they say stream, radio, station or SomaFM ("stream ' +
+    description: 'Stream an internet radio station through the music bot (queued after the current song ' +
+      'if music is playing, and it plays until skipped). Use it when someone asks to stream something or for ' +
+      'a radio station or channel: "stream groove salad", "put on Jazz24", "put on Secret Agent", "put on ' +
+      'internet radio". The station is named as list_streams lists it (e.g. "Groove Salad", "Jazz24", ' +
+      '"Secret Agent", "Drone Zone"). For a mood or style ("jazz radio", "spy music radio", "chill radio") ' +
+      'call list_streams first, with a genre if one fits, and pick the station that fits. With no station ' +
+      'named, use "Groove Salad". Only when they say stream, radio or station, or name a station ("stream ' +
       'something chill", "put on chill radio"): a mood alone ("put on something chill") and songs, artists ' +
-      'and albums are play_music. If the answer says there is no such channel, pick a listed one that clearly ' +
+      'and albums are play_music. If the answer says there is no such station, pick a listed one that clearly ' +
       'fits, or ask which they want.',
     inputSchema: {
       type: 'object',
       properties: {
-        channel: { type: 'string', description: 'The SomaFM channel name, e.g. "groove salad"' },
+        station: { type: 'string', description: 'The station\'s name, as list_streams lists it, e.g. "Groove Salad" or "Jazz24"' },
       },
     },
-    run: ({ channel }) => `Asked the music bot to start SomaFM ${String(channel || '').trim() || 'Groove Salad'}. ${STREAM_STARTING}`,
+    run: ({ station }) => `Asked the music bot to start ${stationAsked(station)}. ${STREAM_STARTING}`,
   },
 ];
 
-// Read-only: which radio streams there are ("what streams are available?",
-// "what radio can you play?"). tools-server.js replaces run() with one that
-// reads SomaFM's channel list (somafm.js).
+// Read-only: which radio stations there are ("what streams are available?",
+// "what jazz radio is there?"). tools-server.js replaces run() with one that
+// asks smakbot (its /stations: every provider's stations alike).
 const STREAMS_TOOL = {
   name: 'list_streams',
-  description: 'Look up the radio streams the music bot can play: SomaFM internet radio channels, the most ' +
-    'listened to right now first, each with its genre and a description. Use it when someone asks what ' +
+  description: 'Look up the internet radio stations the music bot can stream, from all its providers (such ' +
+    'as SomaFM\'s channels and Jazz24), each with its genre and a description. Use it when someone asks what ' +
     'streams, radio stations or channels are available, or before stream_radio when they ask for a mood or ' +
-    'style of radio rather than a channel by name.',
+    'style of radio rather than a station by name: then pass the genre ("jazz", "ambient", "lounge").',
   inputSchema: {
     type: 'object',
     properties: {
-      count: { type: 'integer', description: 'How many channels (default 8, at most 60)', minimum: 1, maximum: 60 },
+      genre: { type: 'string', description: 'Only stations whose genre, name or description mentions this, e.g. "jazz"' },
+      count: { type: 'integer', description: 'How many stations (default 10, at most 60)', minimum: 1, maximum: 60 },
     },
   },
-  run: () => 'The list of streams is not available right now.',
+  run: () => 'The list of radio stations is not available right now.',
 };
 
 // Read-only: which radio channels are streamed most HERE ("what are our most
@@ -146,14 +148,14 @@ const STREAMS_TOOL = {
 // tools-server.js replaces run() with one that asks smakbot.
 const TOP_STREAMS_TOOL = {
   name: 'list_top_streams',
-  description: "Look up THIS SERVER's most streamed radio channels (SomaFM): which channels people here " +
+  description: "Look up THIS SERVER's most streamed radio stations: which stations people here " +
     'listened to most, how many times and for how long, and who asked for them most. Streams are counted ' +
     'apart from songs, so use this, not list_top_songs, for "our most streamed channels", "which radio do we ' +
-    'play most", "what stream do we listen to most". For what SomaFM offers or what is popular there, use list_streams.',
+    'play most", "what stream do we listen to most". For which stations there are, use list_streams.',
   inputSchema: {
     type: 'object',
     properties: {
-      count: { type: 'integer', description: 'How many channels (default 5, at most 50)', minimum: 1, maximum: 50 },
+      count: { type: 'integer', description: 'How many stations (default 5, at most 50)', minimum: 1, maximum: 50 },
     },
   },
   run: () => 'The most streamed channels are not available right now.',
@@ -264,14 +266,16 @@ const VOICE_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.na
 const TEXT_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, STREAMS_TOOL.name, TOP_STREAMS_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, SAY_TOOL.name]);
 const MUSIC_TOOL_NAMES = new Set(MUSIC_TOOLS.map(t => t.name));
 
-// The SomaFM channel as smakbot's !somafm takes it: "SomaFM's Groove Salad
-// station" → "Groove Salad"; nothing left → the default, Groove Salad.
-function somafmChannel(said) {
+// The station the model asked stream_radio for: "the Groove Salad station" →
+// "Groove Salad"; nothing left → the default, Groove Salad. smakbot matches
+// the name itself (/stations?name=), so only quoting and filler go.
+const DEFAULT_STATION = 'Groove Salad';
+function stationAsked(said) {
   const name = String(said || '')
     .replace(/["“”`]/g, '')
-    .replace(/\b(?:on|from|off)\s+(?:soma|some|summa)\s?fm\b|\b(?:soma|some|summa)\s?fm(?:'s)?\b|\b(?:the|internet|radio|station|channel|stream)\b/gi, ' ')
+    .replace(/\b(?:the|internet)\b/gi, ' ')
     .replace(/[\s,.!?]+/g, ' ').trim();
-  return name || 'groove salad';
+  return name || DEFAULT_STATION;
 }
 
 // The smakbot command for a tool call: { text, summon }, or null.
@@ -284,7 +288,8 @@ function smakbotCommandFor(tool, args = {}) {
     const n = Math.min(50, Math.max(1, Math.round(Number(args.count)) || 10));
     return { text: `!playtop ${n}`, summon: true };
   }
-  if (tool === 'stream_radio') return { text: `!somafm ${somafmChannel(args.channel)}`, summon: true };
+  // The station's URL from smakbot is filled in by actions.js (streamRadio) before it's sent.
+  if (tool === 'stream_radio') return { text: '!stream', summon: true, station: stationAsked(args.station) };
   if (tool === 'skip_song') return { text: '!skip', summon: false };
   if (tool === 'stop_music') return { text: '!stop', summon: false };
   if (tool === 'pause_music') return { text: '!pause', summon: false };
@@ -315,5 +320,5 @@ const MUSIC_FOLLOWUP = '(A note from the system, not from the person: your reply
   'for music to be played or queued, call play_music now, once for each song you named, and write nothing ' +
   'else. Only if they did not ask for any music, reply with just: no.)';
 
-module.exports = { STREAM_STARTING, LLM_TOOLS, LLM_TOOL_NAMES, VOICE_TOOL_NAMES, TEXT_TOOL_NAMES, MUSIC_TOOL_NAMES, smakbotCommandFor, somafmChannel,
+module.exports = { STREAM_STARTING, LLM_TOOLS, LLM_TOOL_NAMES, VOICE_TOOL_NAMES, TEXT_TOOL_NAMES, MUSIC_TOOL_NAMES, smakbotCommandFor, stationAsked, DEFAULT_STATION,
                    claimsMusic, MUSIC_FOLLOWUP };

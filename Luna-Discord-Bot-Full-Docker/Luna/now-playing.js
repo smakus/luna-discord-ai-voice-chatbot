@@ -39,7 +39,7 @@ const cleanTitle = title => String(title || '').split(/\s+\|\s+/)[0].replace(DEC
 
 // "Crazy by Seal" when smakbot knows the track and artist, else the title.
 function songName(np) {
-  // A live stream (SomaFM): the track on it now, from smakbot, and the channel.
+  // A live stream (a radio station): the track on it now, from smakbot, and the station.
   if (np.stream) {
     const song = np.track ? (np.artist ? `${np.track} by ${np.artist}` : np.track) : null;
     return song ? `${song}, on the ${streamLabel(np.title)} stream` : `the ${streamLabel(np.title)} stream`;
@@ -48,8 +48,8 @@ function songName(np) {
   return cleanTitle(np.title) || 'an unnamed song';
 }
 
-// "SomaFM: Groove Salad" → "SomaFM Groove Salad".
-const streamLabel = title => cleanTitle(String(title || '').replace(/^SomaFM:\s*/i, 'SomaFM ')) || 'radio';
+// smakbot's station names, said: "SomaFM: Groove Salad" → "SomaFM Groove Salad"; "Jazz24" as is.
+const streamLabel = title => cleanTitle(String(title || '').replace(/^([^:/]{1,40}):\s+/, '$1 ')) || 'radio';
 
 // The live stream songs queued now wait behind (playing now, or queued ahead
 // of the end of the queue), by name, or null. A stream plays until skipped.
@@ -253,11 +253,39 @@ function createNowPlaying({ config, fetch, console }) {
     }
   }
 
+  // The radio stations smakbot can stream, every provider alike, from its
+  // /stations: { stations: [{ name, provider, genre, description, listeners,
+  // url }], unavailable: [provider] }, or null when smakbot can't be reached.
+  // genre: only those that mention it.
+  async function stations(genre = '') {
+    return statusJson('stations', genre ? { genre } : {});
+  }
+
+  // The station meant by `name`, matched by smakbot as it matches names:
+  // { station, closest: [...], unavailable }, or null when it can't be reached.
+  async function findStation(name) {
+    return statusJson('stations', { name });
+  }
+
+  async function statusJson(path, params) {
+    if (!STATUS_URL) return null;
+    try {
+      const url = new URL(path, STATUS_URL);
+      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+      const res = await fetch(url.href, { signal: AbortSignal.timeout(TIMEOUT_MS * 2) });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (err) {
+      console.warn(`[music] can't reach smakbot's /${path} (${err.message})`);
+      return null;
+    }
+  }
+
   // What the LLM's list_top_streams tool answers it.
   function listTopStreamsForModel(streams) {
     if (!streams) return 'The music bot could not be reached, so the most streamed channels are unknown. Say so.';
     if (!streams.length) return 'No radio streams have been listened to here yet (they are counted after 30 seconds of listening).';
-    return 'The radio channels listened to most here (SomaFM), most first. These are streams, counted apart from song plays:\n' +
+    return 'The radio stations listened to most here, most first. These are streams, counted apart from song plays:\n' +
       streams.map((r, i) => `${i + 1}. ${r.title}: ${r.plays} time${r.plays === 1 ? '' : 's'}, ${longClock(r.minutes * 60)} in all` +
         (r.top_listener ? `, mostly asked for by ${r.top_listener}` : '')).join('\n');
   }
@@ -339,7 +367,8 @@ function createNowPlaying({ config, fetch, console }) {
 
   return { enabled: !!STATUS_URL, get, describe, promptLine, topSongs, describeTop, listForModel,
            topRequests, describeRequests, listRequestsForModel, topRequesters, listRequestersForModel,
-           queue, listQueueForModel, findInQueue, streamAhead, topStreams, listTopStreamsForModel };
+           queue, listQueueForModel, findInQueue, streamAhead, topStreams, listTopStreamsForModel,
+           stations, findStation };
 }
 
-module.exports = { createNowPlaying, streamAhead, behindStream };
+module.exports = { createNowPlaying, streamAhead, behindStream, streamLabel };

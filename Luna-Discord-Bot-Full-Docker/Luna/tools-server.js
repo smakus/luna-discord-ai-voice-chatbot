@@ -9,18 +9,18 @@
 // Offering them, and leaving them out while LM Studio can't reach them, is
 // answer-llm.js's job.
 //
-// startToolsServer({ config, console, http, session, nowPlaying, imageSearch, somafm })
+// startToolsServer({ config, console, http, session, nowPlaying, imageSearch })
 
 const { createMcpServer } = require('./mcp-server');
 const { LLM_TOOLS, LLM_TOOL_NAMES, STREAM_STARTING } = require('./llm-tools');
 const { streamAhead } = require('./now-playing');
 const { TOOLS_PLUGIN_ID } = require('./answer-llm');
-const { listForModel: listStreamsForModel, notFoundForModel } = require('./somafm');
-const { somafmChannel } = require('./llm-tools');
+const { listForModel: listStreamsForModel, notFoundForModel, described } = require('./stations');
+const { stationAsked } = require('./llm-tools');
 
 const between = (value, lo, hi, fallback) => Math.min(hi, Math.max(lo, Math.round(Number(value)) || fallback));
 
-function startToolsServer({ config, console, http, session, nowPlaying, imageSearch, somafm }) {
+function startToolsServer({ config, console, http, session, nowPlaying, imageSearch }) {
   const PORT = config.LUNA_MCP_PORT;
   // The tools whose answer to the model depends on what's going on; the rest
   // answer with their fixed run() (llm-tools.js).
@@ -50,29 +50,21 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
         ? `Removing "${found.title}" (number ${found.position} in the queue).`
         : `"${title}" is not in the queue (any more), so nothing was removed. Say so.`;
     },
-    // Tells the model whether that's a SomaFM channel; the answer's onTool
-    // handler streams it (actions.js), finding it again the same way.
-    stream_radio: async ({ channel }) => {
-      const name = somafmChannel(channel);
-      try {
-        const { channel: found, near } = await somafm.resolve(name);
-        if (found === null) return notFoundForModel(name, near, (await somafm.channels()).length);
-        if (!found) return `Asked the music bot to start SomaFM ${name}. ${STREAM_STARTING}`;
-        return `Asked the music bot to start SomaFM ${found.title} (${found.genre || 'radio'}). ${STREAM_STARTING}`;
-      } catch (err) {
-        return `Asked the music bot to start SomaFM ${name}. ${STREAM_STARTING}`;
-      }
+    // Asks smakbot whether there's such a station (any provider); the
+    // answer's onTool handler streams it (actions.js), asking the same way.
+    stream_radio: async ({ station }) => {
+      const name = stationAsked(station);
+      const found = await nowPlaying.findStation(name);
+      if (!found) return 'The music bot could not be reached, so nothing was played. Say so.';
+      if (!found.station) return notFoundForModel(name, found);
+      return `Asked the music bot to start ${described(found.station)}. ${STREAM_STARTING}`;
     },
-    // SomaFM's channels, most listened to first (somafm.js).
-    list_streams: async ({ count }) => {
-      try {
-        return listStreamsForModel(await somafm.top(between(count, 1, 60, 8)), (await somafm.channels()).length);
-      } catch (err) {
-        console.warn(`[tools] list_streams: SomaFM channel list failed: ${err.message}`);
-        return listStreamsForModel([]);
-      }
+    // Every provider's stations, from smakbot.
+    list_streams: async ({ count, genre }) => {
+      const g = String(genre || '').trim();
+      return listStreamsForModel(await nowPlaying.stations(g), { count: between(count, 1, 60, 10), genre: g });
     },
-    // Asks smakbot which radio channels are streamed most here.
+    // Asks smakbot which radio stations are streamed most here.
     list_top_streams: async ({ count }) => nowPlaying.listTopStreamsForModel(
       await nowPlaying.topStreams(between(count, 1, 50, 5))),
     // Asks smakbot who requests the most.
@@ -99,7 +91,8 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
     const base = runs[name] || LLM_TOOLS.find(t => t.name === name).run;
     runs[name] = async args => {
       const said = await base(args);
-      return /^SomaFM has no channel/.test(said) ? said : said + await behind();
+      // Not when nothing was queued (no such station, or smakbot unreachable).
+      return name === 'stream_radio' && !/^Asked the music bot to start/.test(said) ? said : said + await behind();
     };
   }
   const tools = LLM_TOOLS.map(t => runs[t.name] ? { ...t, run: runs[t.name] } : t);

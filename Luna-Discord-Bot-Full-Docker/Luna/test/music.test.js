@@ -399,82 +399,67 @@ const keepAlive = setInterval(() => {}, 1000);
     await H.until(() => H.S.replies.length > 1);
     assert.deepStrictEqual(H.S.replies.map(r => r.content ?? r), ['Okay, playing Hydination Theme.', "Sorry, smakbot couldn't find Hydination Theme."]);
     ok('text: the same, as a reply to their message'); }
-  console.log('SomaFM streams');
+  console.log('Radio stations (smakbot /stations, every provider alike)');
+  const mcpCall = H => async (name, args) => { const { Readable } = require('stream');
+    const res = { body: '', writeHead() { return this; }, end(b = '') { this.body = b; return this; } };
+    const req = Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })]);
+    req.url = '/mcp'; req.method = 'POST'; await H.S.mcpHandler(req, res); return JSON.parse(res.body).result.content[0].text; };
   { const H = await setup({});
     const cmd = q => { const c = H.T.extractSmakbotCommand(q); return c && c.build(c.arg); };
-    for (const [q, want] of [['stream groove salad', '!somafm groove salad'], ['Stream Secret Agent.', '!somafm Secret Agent'],
-      ['can you stream drone zone on SomaFM please', '!somafm drone zone'], ['stream SomaFM lush', '!somafm lush'],
-      ['stream', '!somafm groove salad'], ['stream some radio', '!somafm groove salad'],
-      ['play groove salad on somafm', '!somafm groove salad'], ['play some SomaFM', '!somafm groove salad'], ['put on some soma fm', '!somafm groove salad'],
-      ['stream https://radio.test/live.mp3', '!stream https://radio.test/live.mp3'],
-      ['can you play groove salad on some fm?', '!somafm groove salad'], ['stream, groove salad.', '!somafm groove salad'], ['Stream: secret agent', '!somafm secret agent'],
-      ['play groove salad', '!play groove salad']]) assert.strictEqual(cmd(q), want, q);
-    for (const q of ['stream of consciousness meaning', 'stream, of course', 'what streams are available?']) assert.strictEqual(cmd(q), null, q);
-    assert.strictEqual(cmd('play some Fleetwood Mac'), '!play some Fleetwood Mac');
-    H.S.llmRequests.length = 0;
-    await H.T.handleQuery('stream groove salad', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 0);
-    assert.ok(H.S.sends.includes('!summon') && H.S.sends.includes('!somafm groove salad') && H.S.llmRequests.length === 0, H.S.sends.join(' | '));
-    assert.strictEqual(H.S.tts[0].text, 'Now streaming SomaFM Groove Salad.', 'said once smakbot shows it playing');
-    ok('"stream groove salad" → !summon, !somafm groove salad, "Now streaming SomaFM Groove Salad." once smakbot shows it playing (no LLM); a bare "stream" is Groove Salad; "play … on SomaFM" too; typed URLs → !stream'); }
-  { const H = await setup({}); H.S.nowPlaying = { playing: true, paused: false, title: 'Seal - Crazy' };
-    await H.T.handleQuery('stream secret agent', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 0);
-    assert.strictEqual(H.S.tts[0].text, 'Added SomaFM Secret Agent to the queue.');
-    ok('music already playing → "Added SomaFM Secret Agent to the queue." once it shows in the queue'); }
-  { const H = await setup({ LLM_TOOLS: 'true' }); H.S.llmScript = [...MUSIC_CALL('stream_radio', { channel: "SomaFM's Secret Agent station" }), ...sse('Spy vibes, coming up.')];
-    await H.T.handleQuery('put on some spy radio', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(200);
-    assert.ok(H.S.sends.includes('!summon') && H.S.sends.includes('!somafm Secret Agent'), H.S.sends.join(' | '));
-    H.S.llmScript = [...MUSIC_CALL('stream_radio', {}), ...sse('Okay.')];
-    await H.T.handleQuery('put on internet radio', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.wait(200);
-    assert.ok(H.S.sends.includes('!somafm Groove Salad'), 'no channel → Groove Salad');
-    ok('LLM tool stream_radio → !somafm <channel> ("SomaFM\'s … station" trimmed); no channel → Groove Salad'); }
+    assert.strictEqual(cmd('stream https://radio.test/live.mp3'), '!stream https://radio.test/live.mp3');
+    assert.strictEqual(cmd('Stream https://radio.test/live.mp3.'), '!stream https://radio.test/live.mp3');
+    for (const q of ['stream groove salad', 'stream', 'stream some radio', 'stream of consciousness meaning']) assert.strictEqual(cmd(q), null, q);
+    assert.strictEqual(cmd('play groove salad'), '!play groove salad');
+    const { route } = require('../commands');
+    for (const q of ['play groove salad on somafm', 'can you play groove salad on some fm?', 'put on some jazz radio', 'play the KEXP station'])
+      assert.strictEqual(route(q, { voice: true, log: () => {} }).type, 'ask', q);
+    assert.strictEqual(route('play groove salad on somafm', { voice: true, tools: false, log: () => {} }).command.text, '!play groove salad on somafm', 'no LLM tools: still a search');
+    assert.strictEqual(route('play hotel california', { voice: true, log: () => {} }).command.text, '!play hotel california');
+    ok('no station shortcuts: only "stream <URL>" → !stream; a "play …" that sounds like radio ("on some fm", "radio", "station") goes to the LLM, not a YouTube search'); }
   { const H = await setup({ LLM_TOOLS: 'true' });
-    const ch = (id, title, genre, listeners) => ({ id, title, genre, listeners: String(listeners), description: `${title} description.`, playlists: [] });
-    H.S.somafm = [ch('lush', 'Lush', 'electronica|chill', 40), ch('groovesalad', 'Groove Salad', 'ambient|electronica', 900),
-                  ch('secretagent', 'Secret Agent', 'lounge', 300), ch('dronezone', 'Drone Zone', 'ambient', 500)];
-    const { Readable } = require('stream');
-    const call = async args => { const res = { status: 0, body: '', writeHead(s) { this.status = s; return this; }, end(b = '') { this.body = b; return this; } };
-      const req = Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_streams', arguments: args } })]);
-      req.url = '/mcp'; req.method = 'POST'; await H.S.mcpHandler(req, res); return JSON.parse(res.body).result.content[0].text; };
-    const asked0 = H.S.somafmAsked || 0;   // the startup load found no list (S.somafm set after boot)
-    const two = await call({ count: 2 });
-    assert.match(two, /^Streams come from SomaFM, listener-supported internet radio with 4 channels\. The 2 most listened to right now:\n1\. Groove Salad \(ambient, electronica\): Groove Salad description\. 900 listening now\.\n2\. Drone Zone \(ambient\)/);
-    assert.ok(!/Secret Agent/.test(two) && /call stream_radio/.test(two));
-    assert.strictEqual((await call({})).match(/^\d+\. /gm).length, 4, 'default 8, all 4 here');
-    assert.strictEqual(H.S.somafmAsked - asked0, 1, 'cached');
-    const H2 = await setup({ LLM_TOOLS: 'true' }); H2.S.somafmDown = true;
-    const res = { body: '', writeHead() { return this; }, end(b = '') { this.body = b; return this; } };
-    const req = Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_streams', arguments: {} } })]);
-    req.url = '/mcp'; req.method = 'POST'; await H2.S.mcpHandler(req, res);
-    assert.match(JSON.parse(res.body).result.content[0].text, /could not be loaded right now.*Say so\./);
-    ok('LLM tool list_streams: SomaFM channels, most listened first, count as asked (default 8), cached; unreachable said plainly'); }
-  { const H = await setup({ LLM_TOOLS: 'true' });
-    const ch = (id, title, genre) => ({ id, title, genre, listeners: '10', description: `${title}.`, playlists: [] });
-    H.S.somafm = [ch('groovesalad', 'Groove Salad', 'ambient|chill'), ch('gsclassic', 'Groove Salad Classic', 'ambient'),
-                  ch('secretagent', 'Secret Agent', 'lounge'), ch('dronezone', 'Drone Zone', 'ambient')];
-    const { Readable } = require('stream');
-    const call = async (name, args) => { const res = { body: '', writeHead() { return this; }, end(b = '') { this.body = b; return this; } };
-      const req = Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })]);
-      req.url = '/mcp'; req.method = 'POST'; await H.S.mcpHandler(req, res); return JSON.parse(res.body).result.content[0].text; };
-    // The tool's answer: a real channel by its title; a wrong one → the closest names, pick or ask.
-    assert.strictEqual(await call('stream_radio', { channel: 'grove salad' }), 'Asked the music bot to start SomaFM Groove Salad (ambient, chill). It takes a few seconds to start, so say you are starting it (or adding it to the queue if music is playing), not that it is already playing; if it does not start, they will be told.');
-    const miss = await call('stream_radio', { channel: 'spy jazz' });
-    assert.match(miss, /^SomaFM has no channel called "spy jazz", so nothing was played\. The closest names: .*Secret Agent \(lounge\)/);
-    assert.match(miss, /call stream_radio again with its name\. If not, or you are unsure, ask them which channel they want\.$/);
-    // Fixed command, list loaded: a typo is corrected; a mood goes to the LLM.
-    H.S.llmRequests.length = 0;
-    await H.T.handleQuery('stream groove salat', H.S.lastConnection, H.text, Date.now(), 'u1'); await H.until(() => H.S.tts.length > 0);
-    assert.ok(H.S.sends.includes('!somafm Groove Salad') && H.S.llmRequests.length === 0, H.S.sends.join(' | '));
-    assert.strictEqual(H.S.tts.at(-1).text, 'Now streaming SomaFM Groove Salad.');
-    // The LLM gets "stream some chill music": its first pick isn't a channel (nothing sent), its second is.
+    H.S.llmScript = [...MUSIC_CALL('stream_radio', { station: "SomaFM's Secret Agent station" }), ...sse('Spy vibes, coming up.')];
+    await H.T.handleQuery('put on some spy radio', H.S.lastConnection, H.text, Date.now(), 'u1');
+    await H.until(() => H.S.logs.some(l => l.includes('[music] stream_radio confirmed: SomaFM: Secret Agent')), 5000);
+    assert.ok(H.S.sends.includes('!summon') && H.S.sends.includes('!stream https://somafm.com/secretagent/'), H.S.sends.join(' | '));
+    assert.ok(H.S.stationsAsked.some(u => u.includes("name=SomaFM%27s+Secret+Agent+station")), 'smakbot matched the name');
+    for (const [args, url] of [[{}, 'https://somafm.com/groovesalad/'], [{ station: 'jazz 24' }, 'https://www.jazz24.org/']]) {
+      H.S.llmScript = [...MUSIC_CALL('stream_radio', args), ...sse('Okay.')];
+      await H.T.handleQuery('put on internet radio', H.S.lastConnection, H.text, Date.now(), 'u1');
+      await H.until(() => H.S.sends.includes(`!stream ${url}`), 5000);
+    }
+    ok('LLM tool stream_radio → smakbot finds the station, Luna sends !stream <its URL> (SomaFM and Jazz24 alike) and confirms it playing; no station named → Groove Salad'); }
+  { const H = await setup({ LLM_TOOLS: 'true' }); const call = mcpCall(H);
+    const all = await call('list_streams', {});
+    assert.match(all, /^Internet radio stations the music bot can stream: 7 in all \(SomaFM 6, Jazz24 1\)\.\n1\. Groove Salad \(SomaFM; ambient, electronic\): .+ \d+ listening now\.\n/);
+    assert.match(all, /\n\d\. Jazz24 \(jazz\): Jazz around the clock from KNKX Public Radio in the Seattle area\.\n/);
+    assert.match(all, /To play one, call stream_radio with its name\.$/);
+    const two = await call('list_streams', { count: 2 });
+    assert.match(two, /7 in all \(SomaFM 6, Jazz24 1\), 2 listed\.\n1\. Groove Salad .*\n2\. Jazz24 \(jazz\)/, 'every provider shows up, not just the most listened');
+    const jazz = await call('list_streams', { genre: 'jazz' });
+    assert.match(jazz, /^Internet radio stations the music bot can stream that mention "jazz": 2 in all \(SomaFM 1, Jazz24 1\)\.\n1\. Sonic Universe .*\n2\. Jazz24/);
+    assert.ok(H.S.stationsAsked.some(u => u.endsWith('stations?genre=jazz')));
+    assert.strictEqual(await call('list_streams', { genre: 'polka' }), 'No radio station mentions "polka". Call list_streams without a genre to see them all.');
+    H.S.stationsUnavailable = ['SomaFM'];
+    assert.match(await call('list_streams', {}), /^Internet radio stations the music bot can stream: 1 in all \(Jazz24 1\)\. \(SomaFM could not be reached, so its stations are missing\.\)\n1\. Jazz24/);
+    H.S.musicDown = true;
+    assert.strictEqual(await call('list_streams', {}), 'The music bot could not be reached, so no radio stations can be listed. Say so.');
+    ok('LLM tool list_streams: every provider\'s stations from smakbot (each shown however few listeners), a genre filter, providers that couldn\'t be reached said; smakbot unreachable said plainly'); }
+  { const H = await setup({ LLM_TOOLS: 'true' }); const call = mcpCall(H);
+    assert.strictEqual(await call('stream_radio', { station: 'grove salad' }), 'Asked the music bot to start Groove Salad (SomaFM; ambient, electronic). It takes a few seconds to start, so say you are starting it (or adding it to the queue if music is playing), not that it is already playing; if it does not start, they will be told.');
+    const miss = await call('stream_radio', { station: 'spy jazz' });
+    assert.match(miss, /^There is no radio station called "spy jazz", so nothing was played\. The closest names: Jazz24 \(jazz\)\. /);
+    assert.match(miss, /call stream_radio again with its name\. If not, or you are unsure, ask them which station they want\.$/);
+    // "stream some chill music": the LLM's first pick isn't a station (nothing sent), its second is.
     const before = H.S.sends.length;
-    H.S.llmScript = [...MUSIC_CALL('stream_radio', { channel: 'chill music' }), ...MUSIC_CALL('stream_radio', { channel: 'groove salad' }), ...sse('Groove Salad it is.')];
+    H.S.llmScript = [...MUSIC_CALL('stream_radio', { station: 'chill music' }), ...MUSIC_CALL('stream_radio', { station: 'groove salad' }), ...sse('Groove Salad it is.')];
     await H.T.handleQuery('stream some chill music', H.S.lastConnection, H.text, Date.now(), 'u1');
-    await H.until(() => H.S.sends.slice(before).includes('!somafm Groove Salad'), 5000);
+    await H.until(() => H.S.sends.slice(before).includes('!stream https://somafm.com/groovesalad/'), 5000);
     assert.ok(H.S.llmRequests.length > 0, 'went to the LLM');
-    assert.deepStrictEqual(H.S.sends.slice(before).filter(m => /^!somafm/.test(m)), ['!somafm Groove Salad'], 'only the real channel was sent');
-    assert.ok(H.S.logs.some(l => l.includes('[stream-route] no SomaFM channel "chill music" → LLM')));
-    assert.ok(H.S.logs.some(l => l.includes('[music] stream_radio: no SomaFM channel "chill music" — nothing sent')));
-    ok('channel checked before smakbot: "stream groove salat" → Groove Salad; "stream some chill music" → the LLM, whose non-channel pick is answered with the closest names and not sent'); }
+    assert.deepStrictEqual(H.S.sends.slice(before).filter(m => /^!stream/.test(m)), ['!stream https://somafm.com/groovesalad/'], 'only the real station was sent');
+    assert.ok(H.S.logs.some(l => l.includes('[music] stream_radio: no station "chill music" — nothing sent')));
+    H.S.musicDown = true;
+    assert.strictEqual(await call('stream_radio', { station: 'groove salad' }), 'The music bot could not be reached, so nothing was played. Say so.');
+    ok('stream_radio\'s answer: the station smakbot found, or "no such station" with the closest names (nothing sent), or smakbot unreachable'); }
   { const H = await setup({ LLM_TOOLS: 'true' });
     const STREAMING = { playing: true, paused: false, repeat: 'off',
       now_playing: { title: 'SomaFM: Groove Salad', artist: 'Zero Cult', track: 'The Sea and the Rain', requested_by: 'smakus', stream: true, elapsed: 30, duration: null, remaining: null },
@@ -500,18 +485,26 @@ const keepAlive = setInterval(() => {}, 1000);
     const call = async args => { const res = { body: '', writeHead() { return this; }, end(b = '') { this.body = b; return this; } };
       const req = Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_top_streams', arguments: args } })]);
       req.url = '/mcp'; req.method = 'POST'; await H.S.mcpHandler(req, res); return JSON.parse(res.body).result.content[0].text; };
-    assert.strictEqual(await call({}), 'The radio channels listened to most here (SomaFM), most first. These are streams, counted apart from song plays:\n' +
+    assert.strictEqual(await call({}), 'The radio stations listened to most here, most first. These are streams, counted apart from song plays:\n' +
       '1. Groove Salad: 4 times, 2:32:00 in all, mostly asked for by smakus\n2. Secret Agent: 1 time, 45:00 in all');
     assert.ok(H.S.topStreamsAsked.at(-1).endsWith('count=5'), 'default 5');
     H.S.topStreams = []; assert.match(await call({ count: 3 }), /^No radio streams have been listened to here yet/);
     H.S.musicDown = true; assert.match(await call({}), /could not be reached.*Say so\.$/);
     ok('LLM tool list_top_streams: this server\'s most streamed channels from smakbot\'s /top-streams (default 5); none yet / unreachable said plainly'); }
-  { const H = await textRig(); H.S.nowPlaying = { playing: false };
+  { const H = await textRig({ LLM_TOOLS: 'true' }); H.S.nowPlaying = { playing: false };
     H.S.streamFails = true;   // smakbot plays nothing
-    await H.say('Luna, stream groove salat'); await H.until(() => postedId(H, '!somafm groove salat'));
-    smakbotError(H, postedId(H, '!somafm groove salat'), 'No SomaFM channel called `groove salat`. Use the somafm command alone to list them.');
-    await H.until(() => H.S.replies.length > 0);
-    assert.deepStrictEqual(H.S.replies.map(r => r.content ?? r), ["SomaFM doesn't have a channel called groove salat."], 'never "streaming"');
-    ok('smakbot has no such channel → only "SomaFM doesn\'t have a channel called …", never "streaming"'); }
+    H.S.llmScript = [...MUSIC_CALL('stream_radio', { station: 'Jazz24' }), ...sse('Starting Jazz24.')];
+    await H.say('Luna, put on Jazz24'); await H.until(() => postedId(H, '!stream https://www.jazz24.org/'));
+    smakbotError(H, postedId(H, '!stream https://www.jazz24.org/'), "Couldn't get the stream for Jazz24.");
+    await H.until(() => H.S.replies.length > 1, 15000);
+    assert.deepStrictEqual(H.S.replies.map(r => r.content ?? r), ['Starting Jazz24.', "smakbot couldn't start that stream: Couldn't get the stream for Jazz24."]);
+    await H.wait(11000); assert.strictEqual(H.S.replies.length, 2, 'its own error said it: no second "couldn\'t start"');
+    ok('smakbot can\'t start a station → its reason passed on; never "streaming", and not said twice'); }
+  { const H = await textRig({ LLM_TOOLS: 'true' }); H.S.nowPlaying = { playing: false };
+    H.S.streamFails = true;   // accepted, but nothing plays and no error comes
+    H.S.llmScript = [...MUSIC_CALL('stream_radio', { station: 'drone zone' }), ...sse('Starting Drone Zone.')];
+    await H.say('Luna, stream drone zone'); await H.until(() => H.S.replies.length > 1, 15000);
+    assert.deepStrictEqual(H.S.replies.map(r => r.content ?? r), ['Starting Drone Zone.', "Sorry, smakbot couldn't start SomaFM Drone Zone."]);
+    ok('smakbot never shows the station playing → "Sorry, smakbot couldn\'t start SomaFM Drone Zone."'); }
   console.log('ALL PASS'); clearInterval(keepAlive);
 })().catch(e => { console.error('FAIL:', e.stack); process.exit(1); });

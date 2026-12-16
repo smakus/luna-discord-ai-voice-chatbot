@@ -16,7 +16,7 @@
 // whether smakbot is summoned first, and what Luna says about it (or null).
 
 const { stripWakeWord } = require('./voice-input');
-const { smakbotCommandFor, somafmChannel } = require('./llm-tools');
+const { smakbotCommandFor } = require('./llm-tools');
 
 // ─── Smakbot commands ─────────────────────────────────────────────────────────
 //
@@ -61,16 +61,14 @@ const SMAKBOT_COMMANDS = [
     summon:  true,
   },
   {
-    // SomaFM radio through smakbot's !somafm ("some fm" is how Whisper wrote it,
-    // and "stream, groove salad" its comma, both seen live): "stream groove salad", "stream
-    // secret agent on SomaFM", "play groove salad on SomaFM", "play some
-    // SomaFM", a bare "stream" (Groove Salad). Typed, "stream <URL>" is
-    // smakbot's own !stream. Before 'play', so a SomaFM "play" isn't a search.
+    // A stream by its URL, typed: "stream https://…" is smakbot's own
+    // !stream. Radio stations by name ("stream groove salad", "put on
+    // Jazz24") have no shortcut: the LLM picks the station (stream_radio).
     name:    'stream',
-    pattern: /^(?:stream(?![\s,]+of\b)(?:[\s,.:;!-]+(?:some|me|us))?(?:[\s,.:;!-]+(.+?))?|(?:play|put\s+on)\s+(?:some\s+)?(.*?\b(?:soma|some|summa)\s?fm\b.*?))[\s,.!?]*$/i,
-    build:   arg => /^https?:\/\/\S+$/i.test(arg || '') ? `!stream ${arg}` : `!somafm ${somafmChannel(arg)}`,
-    ack:     arg => `Okay, streaming ${streamName(arg)}.`,
-    queued:  arg => `Adding ${streamName(arg)} to the queue.`,
+    pattern: /^stream\s+(https?:\/\/\S+?)[\s,.!?]*$/i,
+    build:   arg => `!stream ${arg}`,
+    ack:     () => 'Okay, streaming that.',
+    queued:  () => 'Adding that stream to the queue.',
     summon:  true,
   },
   {
@@ -115,12 +113,6 @@ const SMAKBOT_COMMANDS = [
     ack:     () => 'Resuming.',
   },
 ];
-
-// What Luna calls a stream: "SomaFM Groove Salad", "SomaFM Secret Agent", "that stream" (a URL).
-function streamName(arg) {
-  if (/^https?:\/\//i.test(arg || '')) return 'that';
-  return `SomaFM ${somafmChannel(arg).replace(/\b\w/g, c => c.toUpperCase())}`;
-}
 
 // Polite wrapping around a command: "can you play …", "Luna, could you please
 // skip this song", "stop the music for me please". Stripped before the
@@ -268,24 +260,23 @@ function topSongsQuestion(question) {
 // tools: whether the LLM has the music tools (LLM_TOOLS). Without them it
 // couldn't play anything, so "play X's top 3 hits" stays a plain search.
 // log: where the [play-route] lines go (the caller's console).
-// streamChannel(name): the SomaFM channel meant ({ title }), null if there is
-// none by that name, undefined if that can't be told yet (somafm.js lookup).
-// "stream groove salat" is no channel, so with the tools it goes to the LLM,
-// which picks one or asks which they meant; without them, smakbot says so.
-function route(question, { voice, tools = true, log = console.log, streamChannel = () => undefined }) {
+// Words that make a "play …" about radio: "radio", "station", "stream", or
+// an "… FM" ("soma fm", "some fm" as Whisper writes it, "KEXP FM").
+const RADIO_WORDS = /\b(?:radio|stations?|streams?|\w+\s?fm)\b/i;
+
+function route(question, { voice, tools = true, log = console.log }) {
   const picking = songPickingMatch(question);
   if (picking && tools) {
     log(`[play-route] LLM picks: "${bare(question)}" (matched "${picking}")`);
     return { type: 'ask' };
   }
-  let cmd = picking ? extractSmakbotCommand(question, { picking: true }) : extractSmakbotCommand(question);
-  if (cmd?.name === 'stream' && !/^https?:\/\//i.test(cmd.arg || '')) {
-    const channel = streamChannel(somafmChannel(cmd.arg));
-    if (channel === null && tools) {
-      log(`[stream-route] no SomaFM channel "${somafmChannel(cmd.arg)}" → LLM`);
-      return { type: 'ask' };
-    }
-    if (channel) cmd = { ...cmd, arg: channel.title };
+  const cmd = picking ? extractSmakbotCommand(question, { picking: true }) : extractSmakbotCommand(question);
+  // "play groove salad on soma fm", "put on some jazz radio": a radio station,
+  // which the LLM picks (stream_radio); the shortcut would search YouTube for
+  // the words (it found an 11.9-hour recording of Groove Salad, December 2026).
+  if (cmd?.name === 'play' && tools && RADIO_WORDS.test(cmd.arg)) {
+    log(`[play-route] LLM picks (radio): "${bare(question)}"`);
+    return { type: 'ask' };
   }
   if (cmd?.name === 'play') log(`[play-route] shortcut: "${cmd.arg}"${picking ? ` (would have been the LLM, matched "${picking}", but LLM_TOOLS is off)` : ''}`);
   // fixedAck: the ack doesn't name what was asked for ("Skipping."), so it's
@@ -325,7 +316,7 @@ function toolCommand(tool, args) {
 // smakbot credits it to them rather than to Luna ("added by", now playing).
 // It is a mention, which Discord shows as "@name", sent without pinging them.
 async function sendSmakbotCommand(channel, command, { musicBotPresent = false, console, requesterId = null }) {
-  const forSomeone = /^!(?:play\w*|somafm|stream)\b/.test(command.text) && /^\d{5,25}$/.test(String(requesterId || ''));
+  const forSomeone = /^!(?:play\w*|stream)\b/.test(command.text) && /^\d{5,25}$/.test(String(requesterId || ''));
   command = forSomeone ? { ...command, text: `${command.text} --for=<@${requesterId}>` } : command;
   console.log(`Smakbot command: ${command.text}`);
   if (!musicBotPresent && command.summon) {

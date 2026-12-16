@@ -41,9 +41,9 @@ describe('smakbot replies', () => {
     t = 5000;
     assert.strictEqual(smakbotSays(R, FAILED), false); assert.deepStrictEqual(R.said, []);
   });
-  it('a stream smakbot started ("Now streaming `SomaFM: Groove Salad`") is remembered too', () => {
+  it('a station smakbot started ("Now streaming `SomaFM: Groove Salad`") is remembered too', () => {
     const R = rig();
-    R.track('m1', '!somafm Groove Salad');
+    R.track('m1', '!stream https://somafm.com/groovesalad/');
     smakbotSays(R, { title: 'Now', description: 'Now streaming `SomaFM: Groove Salad` (ambient): chill.' }, 'm1');
     smakbotSays(R, { title: 'Error', description: 'Playback failed for song `SomaFM: Groove Salad` due to an error:\n```\nboom\n```' });
     assert.deepStrictEqual(R.said, ["smakbot couldn't play SomaFM: Groove Salad: boom"]);
@@ -113,7 +113,7 @@ describe('smakbot replies', () => {
   it('helpers: what was asked for; the words of an embed or plain-text reply', () => {
     assert.strictEqual(asked('!play Hire Nation Anthem --for=<@7533>'), 'Hire Nation Anthem');
     assert.strictEqual(asked('!playtop 5'), '');
-    assert.strictEqual(asked('!somafm groove salad --for=<@7533>'), 'groove salad');
+    assert.strictEqual(asked('!stream https://www.jazz24.org/ --for=<@7533>'), 'https://www.jazz24.org/');
     assert.strictEqual(replyText({ content: 'Error: x', embeds: [] }), 'Error: x');
     assert.strictEqual(replyText({ content: '', embeds: [{ title: 'Error', description: '```text\nboom\n```' }] }), 'Error\nboom');
   });
