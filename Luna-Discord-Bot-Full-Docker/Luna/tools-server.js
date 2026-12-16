@@ -9,15 +9,18 @@
 // Offering them, and leaving them out while LM Studio can't reach them, is
 // answer-llm.js's job.
 //
-// startToolsServer({ config, console, http, session, nowPlaying, imageSearch })
+// startToolsServer({ config, console, http, session, nowPlaying, imageSearch, somafm })
 
 const { createMcpServer } = require('./mcp-server');
 const { LLM_TOOLS, LLM_TOOL_NAMES } = require('./llm-tools');
+const { streamAhead } = require('./now-playing');
 const { TOOLS_PLUGIN_ID } = require('./answer-llm');
+const { listForModel: listStreamsForModel, notFoundForModel } = require('./somafm');
+const { somafmChannel } = require('./llm-tools');
 
 const between = (value, lo, hi, fallback) => Math.min(hi, Math.max(lo, Math.round(Number(value)) || fallback));
 
-function startToolsServer({ config, console, http, session, nowPlaying, imageSearch }) {
+function startToolsServer({ config, console, http, session, nowPlaying, imageSearch, somafm }) {
   const PORT = config.LUNA_MCP_PORT;
   // The tools whose answer to the model depends on what's going on; the rest
   // answer with their fixed run() (llm-tools.js).
@@ -47,6 +50,28 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
         ? `Removing "${found.title}" (number ${found.position} in the queue).`
         : `"${title}" is not in the queue (any more), so nothing was removed. Say so.`;
     },
+    // Tells the model whether that's a SomaFM channel; the answer's onTool
+    // handler streams it (actions.js), finding it again the same way.
+    stream_radio: async ({ channel }) => {
+      const name = somafmChannel(channel);
+      try {
+        const { channel: found, near } = await somafm.resolve(name);
+        if (found === null) return notFoundForModel(name, near, (await somafm.channels()).length);
+        if (!found) return `Streaming SomaFM ${name} with the music bot. It plays after any song already playing.`;
+        return `Streaming SomaFM ${found.title} (${found.genre || 'radio'}) with the music bot. It plays after any song already playing.`;
+      } catch (err) {
+        return `Streaming SomaFM ${name} with the music bot. It plays after any song already playing.`;
+      }
+    },
+    // SomaFM's channels, most listened to first (somafm.js).
+    list_streams: async ({ count }) => {
+      try {
+        return listStreamsForModel(await somafm.top(between(count, 1, 60, 8)), (await somafm.channels()).length);
+      } catch (err) {
+        console.warn(`[tools] list_streams: SomaFM channel list failed: ${err.message}`);
+        return listStreamsForModel([]);
+      }
+    },
     // Asks smakbot who requests the most.
     list_top_requesters: async ({ count }) => nowPlaying.listRequestersForModel(
       await nowPlaying.topRequesters(between(count, 1, 50, 5))),
@@ -60,6 +85,20 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
         : `No picture could be found for "${words}", so nothing was posted. Say so.`;
     },
   };
+  // Anything queued now waits behind a live stream that's playing or queued
+  // (it plays until skipped): the model is told, to tell them.
+  const behind = async () => {
+    const stream = streamAhead(await nowPlaying.queue(session.channel?.guild?.id || '').catch(() => null));
+    return stream ? ` Note: it waits behind the ${stream} stream, which keeps playing until it's skipped. Tell them ` +
+      'to skip the stream to hear it.' : '';
+  };
+  for (const name of ['play_music', 'play_top_songs', 'stream_radio']) {
+    const base = runs[name] || LLM_TOOLS.find(t => t.name === name).run;
+    runs[name] = async args => {
+      const said = await base(args);
+      return /^SomaFM has no channel/.test(said) ? said : said + await behind();
+    };
+  }
   const tools = LLM_TOOLS.map(t => runs[t.name] ? { ...t, run: runs[t.name] } : t);
   const server = createMcpServer({ tools });
   http.createServer((req, res) => server.handle(req, res).catch(() => { try { res.writeHead(500).end(); } catch (_) {} }))
