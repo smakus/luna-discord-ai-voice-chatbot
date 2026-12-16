@@ -113,6 +113,13 @@ module.exports = function boot(env = {}) {
         return { ok: true, json: async () => who ? { user: who.user, songs: who.songs.slice(0, n) } : { user: null, matches: S.userMatches ?? [] } }; }
       return { ok: true, json: async () => ({ songs: (S.topSongs ?? []).slice(0, n) }) }; }
     if (url.includes('/queue')) { (S.queueAsked ??= []).push(url); if (S.musicDown) throw new Error('connect ECONNREFUSED');
+      // smakbot playing the SomaFM channels sent so far (unless S.streamFails): playing if nothing else was, else queued.
+      const streams = S.streamFails ? [] : (S.sends || []).map(m => /^!somafm (.+?)(?: --for=\S+)?$/.exec(m.content ?? m)?.[1]).filter(Boolean)
+        .map(t => ({ title: `SomaFM: ${t}`, stream: true, duration: null, requested_by: 'Luna' }));
+      if (!S.queue && streams.length) { const busy = S.nowPlaying?.playing; const list = busy ? streams : streams.slice(1);
+        return { ok: true, json: async () => ({ playing: true, paused: false, repeat: 'off',
+          now_playing: busy ? { title: S.nowPlaying.title } : { ...streams[0], elapsed: 1, remaining: null },
+          queue: { count: list.length, duration: 0, ends_in: null, unknown_durations: list.length, songs: list.map((x, i) => ({ ...x, position: i + 1, starts_in: null })) } }) }; }
       return { ok: true, json: async () => S.queue ?? { playing: false, paused: false, repeat: 'off', now_playing: null,
         queue: { count: 0, duration: 0, ends_in: 0, unknown_durations: 0, songs: [] } } }; }
     if (url.includes('now-playing')) { S.nowPlayingAsked = (S.nowPlayingAsked || 0) + 1; if (S.musicDown) throw new Error('connect ECONNREFUSED'); return { ok: true, json: async () => S.nowPlaying ?? { playing: false } }; }

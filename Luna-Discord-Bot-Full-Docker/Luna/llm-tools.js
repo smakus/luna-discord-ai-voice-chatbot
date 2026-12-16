@@ -16,6 +16,11 @@
 // smakbot: !play queues after the current song when music is playing, so
 // there is no separate "add to queue" tool.
 
+// What the model is told after stream_radio: the stream isn't confirmed yet
+// (Luna checks smakbot's queue afterwards and says so if it didn't start).
+const STREAM_STARTING = 'It takes a few seconds to start, so say you are starting it (or adding it to the queue ' +
+  'if music is playing), not that it is already playing; if it does not start, they will be told.';
+
 const MUSIC_TOOLS = [
   {
     name: 'play_music',
@@ -114,8 +119,7 @@ const MUSIC_TOOLS = [
         channel: { type: 'string', description: 'The SomaFM channel name, e.g. "groove salad"' },
       },
     },
-    run: ({ channel }) => `Streaming SomaFM ${String(channel || '').trim() || 'Groove Salad'} with the music bot. ` +
-      'It plays after any song already playing.',
+    run: ({ channel }) => `Asked the music bot to start SomaFM ${String(channel || '').trim() || 'Groove Salad'}. ${STREAM_STARTING}`,
   },
 ];
 
@@ -293,5 +297,5 @@ const MUSIC_FOLLOWUP = '(A note from the system, not from the person: your reply
   'for music to be played or queued, call play_music now, once for each song you named, and write nothing ' +
   'else. Only if they did not ask for any music, reply with just: no.)';
 
-module.exports = { LLM_TOOLS, LLM_TOOL_NAMES, VOICE_TOOL_NAMES, TEXT_TOOL_NAMES, MUSIC_TOOL_NAMES, smakbotCommandFor, somafmChannel,
+module.exports = { STREAM_STARTING, LLM_TOOLS, LLM_TOOL_NAMES, VOICE_TOOL_NAMES, TEXT_TOOL_NAMES, MUSIC_TOOL_NAMES, smakbotCommandFor, somafmChannel,
                    claimsMusic, MUSIC_FOLLOWUP };
