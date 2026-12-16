@@ -236,6 +236,32 @@ function createNowPlaying({ config, fetch, console }) {
       (r.top_song ? `, most requested: ${cleanTitle(r.top_song)}` : '')).join('\n');
   }
 
+  // This server's most streamed radio channels, from smakbot's /top-streams
+  // ([{ title, plays, minutes, top_listener }]), or null when it can't be reached.
+  async function topStreams(count) {
+    if (!STATUS_URL) return null;
+    try {
+      const url = new URL('top-streams', STATUS_URL);
+      url.searchParams.set('count', String(count));
+      const res = await fetch(url.href, { signal: AbortSignal.timeout(TIMEOUT_MS * 2) });
+      if (!res.ok) return null;
+      const { streams } = await res.json();
+      return Array.isArray(streams) ? streams : null;
+    } catch (err) {
+      console.warn(`[music] can't reach smakbot's top streams (${err.message})`);
+      return null;
+    }
+  }
+
+  // What the LLM's list_top_streams tool answers it.
+  function listTopStreamsForModel(streams) {
+    if (!streams) return 'The music bot could not be reached, so the most streamed channels are unknown. Say so.';
+    if (!streams.length) return 'No radio streams have been listened to here yet (they are counted after 30 seconds of listening).';
+    return 'The radio channels listened to most here (SomaFM), most first. These are streams, counted apart from song plays:\n' +
+      streams.map((r, i) => `${i + 1}. ${r.title}: ${r.plays} time${r.plays === 1 ? '' : 's'}, ${longClock(r.minutes * 60)} in all` +
+        (r.top_listener ? `, mostly asked for by ${r.top_listener}` : '')).join('\n');
+  }
+
   // The player's whole state, from smakbot's /queue: { playing, paused, repeat,
   // now_playing, queue: { count, duration, ends_in, unknown_durations, songs } },
   // or null when there is no URL or smakbot can't be reached.
@@ -313,7 +339,7 @@ function createNowPlaying({ config, fetch, console }) {
 
   return { enabled: !!STATUS_URL, get, describe, promptLine, topSongs, describeTop, listForModel,
            topRequests, describeRequests, listRequestsForModel, topRequesters, listRequestersForModel,
-           queue, listQueueForModel, findInQueue, streamAhead };
+           queue, listQueueForModel, findInQueue, streamAhead, topStreams, listTopStreamsForModel };
 }
 
 module.exports = { createNowPlaying, streamAhead, behindStream };

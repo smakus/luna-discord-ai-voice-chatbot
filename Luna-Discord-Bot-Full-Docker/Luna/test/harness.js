@@ -105,6 +105,8 @@ module.exports = function boot(env = {}) {
     if (url === 'https://api.somafm.com/channels.json') { S.somafmAsked = (S.somafmAsked || 0) + 1; if (S.somafmDown) throw new Error('getaddrinfo ENOTFOUND');
       return { ok: true, json: async () => ({ channels: S.somafm ?? [] }) }; }
     if (url.includes('whisper')) return { ok: true, json: async () => ({ text: (S.transcripts || []).shift() || '' }) };
+    if (url.includes('top-streams')) { (S.topStreamsAsked ??= []).push(url); if (S.musicDown) throw new Error('connect ECONNREFUSED');
+      const n = Number(new URL(url).searchParams.get('count')); return { ok: true, json: async () => ({ streams: (S.topStreams ?? []).slice(0, n) }) }; }
     if (url.includes('top-requesters')) { (S.topSongsAsked ??= []).push(url); if (S.musicDown) throw new Error('connect ECONNREFUSED');
       const n = Number(new URL(url).searchParams.get('count')); return { ok: true, json: async () => ({ requesters: (S.requesters ?? []).slice(0, n) }) }; }
     if (url.includes('top-songs')) { (S.topSongsAsked ??= []).push(url); if (S.musicDown) throw new Error('connect ECONNREFUSED');

@@ -56,7 +56,7 @@ function helpMessages(command) {
       'Everything else, for example:',
       '• questions: *what\'s the weather tomorrow?* · *tell me a joke*',
       '• smart music: *play the top 4 tracks by Toto* · *play some songs like Radiohead* · *put on something chill* · *queue up three Ray Charles songs*',
-      '• radio: *what streams are available?* · *put on some spy radio*',
+      '• radio: *what streams are available?* · *put on some spy radio* · *what are our most streamed channels?*',
       '• the queue: *what\'s next?* · *remove the Nickelback songs from the queue* · *take out number 3*',
       '• *who requests the most songs?* · *what are kenbeans\' top songs?*',
       '• *show me a picture of a capybara* (posted in the text chat)',

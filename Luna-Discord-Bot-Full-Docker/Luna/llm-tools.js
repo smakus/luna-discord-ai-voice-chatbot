@@ -141,6 +141,24 @@ const STREAMS_TOOL = {
   run: () => 'The list of streams is not available right now.',
 };
 
+// Read-only: which radio channels are streamed most HERE ("what are our most
+// streamed channels?"), from smakbot's own count; streams aren't song plays.
+// tools-server.js replaces run() with one that asks smakbot.
+const TOP_STREAMS_TOOL = {
+  name: 'list_top_streams',
+  description: "Look up THIS SERVER's most streamed radio channels (SomaFM): which channels people here " +
+    'listened to most, how many times and for how long, and who asked for them most. Streams are counted ' +
+    'apart from songs, so use this, not list_top_songs, for "our most streamed channels", "which radio do we ' +
+    'play most", "what stream do we listen to most". For what SomaFM offers or what is popular there, use list_streams.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      count: { type: 'integer', description: 'How many channels (default 5, at most 50)', minimum: 1, maximum: 50 },
+    },
+  },
+  run: () => 'The most streamed channels are not available right now.',
+};
+
 // Read-only: which songs are played most, without playing anything ("is
 // Tom Sawyer in our top ten?", "what do we listen to most?"). index.js
 // replaces run() with one that asks smakbot (now-playing.js).
@@ -238,12 +256,12 @@ const SAY_TOOL = {
   run: () => 'Said in the voice channel.',
 };
 
-const LLM_TOOLS = [...MUSIC_TOOLS, QUEUE_TOOL, STREAMS_TOOL, TOP_TOOL, REQUESTERS_TOOL, IMAGE_TOOL, LEAVE_TOOL, SAY_TOOL];
+const LLM_TOOLS = [...MUSIC_TOOLS, QUEUE_TOOL, STREAMS_TOOL, TOP_STREAMS_TOOL, TOP_TOOL, REQUESTERS_TOOL, IMAGE_TOOL, LEAVE_TOOL, SAY_TOOL];
 const LLM_TOOL_NAMES = new Set(LLM_TOOLS.map(t => t.name));
 // Which are offered where: leaving makes sense only by voice, saying
 // something in voice only from text.
-const VOICE_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, STREAMS_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, LEAVE_TOOL.name]);
-const TEXT_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, STREAMS_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, SAY_TOOL.name]);
+const VOICE_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, STREAMS_TOOL.name, TOP_STREAMS_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, LEAVE_TOOL.name]);
+const TEXT_TOOL_NAMES = new Set([...MUSIC_TOOLS.map(t => t.name), QUEUE_TOOL.name, STREAMS_TOOL.name, TOP_STREAMS_TOOL.name, TOP_TOOL.name, REQUESTERS_TOOL.name, IMAGE_TOOL.name, SAY_TOOL.name]);
 const MUSIC_TOOL_NAMES = new Set(MUSIC_TOOLS.map(t => t.name));
 
 // The SomaFM channel as smakbot's !somafm takes it: "SomaFM's Groove Salad
