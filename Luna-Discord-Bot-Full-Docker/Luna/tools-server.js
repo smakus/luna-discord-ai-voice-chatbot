@@ -12,7 +12,7 @@
 // startToolsServer({ config, console, http, session, nowPlaying, imageSearch, somafm })
 
 const { createMcpServer } = require('./mcp-server');
-const { LLM_TOOLS, LLM_TOOL_NAMES } = require('./llm-tools');
+const { LLM_TOOLS, LLM_TOOL_NAMES, STREAM_STARTING } = require('./llm-tools');
 const { streamAhead } = require('./now-playing');
 const { TOOLS_PLUGIN_ID } = require('./answer-llm');
 const { listForModel: listStreamsForModel, notFoundForModel } = require('./somafm');
@@ -57,10 +57,10 @@ function startToolsServer({ config, console, http, session, nowPlaying, imageSea
       try {
         const { channel: found, near } = await somafm.resolve(name);
         if (found === null) return notFoundForModel(name, near, (await somafm.channels()).length);
-        if (!found) return `Streaming SomaFM ${name} with the music bot. It plays after any song already playing.`;
-        return `Streaming SomaFM ${found.title} (${found.genre || 'radio'}) with the music bot. It plays after any song already playing.`;
+        if (!found) return `Asked the music bot to start SomaFM ${name}. ${STREAM_STARTING}`;
+        return `Asked the music bot to start SomaFM ${found.title} (${found.genre || 'radio'}). ${STREAM_STARTING}`;
       } catch (err) {
-        return `Streaming SomaFM ${name} with the music bot. It plays after any song already playing.`;
+        return `Asked the music bot to start SomaFM ${name}. ${STREAM_STARTING}`;
       }
     },
     // SomaFM's channels, most listened to first (somafm.js).
