@@ -73,6 +73,9 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
     "Luna has arrived! Say {wake} to get my attention.",
   ];
 
+  // The ElevenLabs model join greetings render with (greetings.json can set one
+  // per person or line); null = ELEVENLABS_MODEL, like everything else.
+  const greetingModel = config.GREETING_ELEVENLABS_MODEL || null;
   const lastGreetedAt  = new Map(); // userId -> ms timestamp of their last greeting
   const lastFarewellAt = new Map(); // userId -> ms timestamp of their last farewell
 
@@ -106,6 +109,9 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
     if (!all.size) return;
     console.log(`[greet] custom greetings for ${[...all].map(([id, g]) => g.name || id).join(', ')}`);
     for (const [id, g] of all) {
+      for (const p of g.phrases.filter(p => p.audio)) {
+        if (!fs.existsSync(path.resolve(__dirname, p.audio))) console.warn(`[greet] ${g.name || id}: recording ${p.audio} not found — the line will be said instead`);
+      }
       for (const voice of new Set(g.phrases.map(p => p.voice).filter(Boolean))) {
         checkVoice(voice).then(({ name, reason }) => {
           if (!name) console.warn(`[greet] ${g.name || id}: voice ${voice} unavailable (${reason}) — they'll get the normal greeting when it's picked`);
@@ -192,38 +198,60 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
       const own = fillPhrase([pick.text], { name: name || 'friend', user: name || 'friend' });
       const seed = reroll ? Math.floor(Math.random() * 4294967296) : pick.seed;
       const result = { text: own, number: index + 1, count: custom.phrases.length, seed };
-      const tuned = [pick.settings && `settings ${JSON.stringify(pick.settings)}`, seed != null && `${reroll ? 'new ' : ''}seed ${seed}`].filter(Boolean).join(', ');
+      const tuned = [(pick.model || greetingModel) && `model ${pick.model || greetingModel}`, pick.settings && `settings ${JSON.stringify(pick.settings)}`,
+        seed != null && `${reroll ? 'new ' : ''}seed ${seed}`].filter(Boolean).join(', ');
       console.log(`[greet] ${member.user.tag} ${why} — custom greeting ${index + 1}/${custom.phrases.length}` +
-        `${pick.voice ? ` in voice ${pick.voice}` : ''}${tuned ? ` (${tuned})` : ''}: "${own}"`);
+        (pick.audio && !reroll ? ` from recording ${pick.audio}` : `${pick.voice ? ` in voice ${pick.voice}` : ''}${tuned ? ` (${tuned})` : ''}`) + `: "${own}"`);
       // Cached under a slot per person and line: an edited line, or a new
       // voice ID, settings or seed for it, is rendered afresh and replaces the
       // old audio. A re-roll is cached under its seed only (see above).
-      const opts = { cache: true, slot: reroll ? null : `greeting:${member.id}:${index + 1}`, settings: pick.settings, seed };
-      if (!pick.voice) { announce(member, connection, own, line => fetchTTS(line, opts)); return result; }
-      // If that voice can't be had, the normal greeting in the normal voice.
-      announce(member, connection, own, async line => {
+      const opts = { cache: true, slot: reroll ? null : `greeting:${member.id}:${index + 1}`, settings: pick.settings, seed, model: pick.model || greetingModel };
+      // The line rendered: in its voice if it has one; if that voice can't be
+      // had, the normal greeting in the normal voice.
+      const render = !pick.voice ? line => fetchTTS(line, opts) : async line => {
         const pt = await fetchTTSInVoice(line, pick.voice, opts);
         if (pt) return pt;
         console.warn(`[greet] custom voice unavailable for ${member.user.tag} — normal greeting instead`);
-        return fetchTTS(text, { cache: true });
-      });
+        return fetchTTS(text, { cache: true, model: greetingModel });
+      };
+      // A recording plays as is; if it can't be read, the line is rendered.
+      if (pick.audio) {
+        announce(member, connection, own, async line => (await openRecording(pick.audio, member)) || render(line));
+        return result;
+      }
+      announce(member, connection, own, render);
       return result;
     }
     console.log(`[greet] ${member.user.tag} ${why} — "${text}"`);
-    announce(member, connection, text);
+    announce(member, connection, text, greetingModel ? line => fetchTTS(line, { cache: true, model: greetingModel }) : undefined);
     return { text, number: 0, count: 0 };
+  }
+
+  // A greeting's recording (a file under Luna/), as a stream; null when it
+  // can't be read (reported), so the line is rendered instead.
+  async function openRecording(file, member) {
+    const full = path.resolve(__dirname, file);
+    try {
+      await fs.promises.access(full, fs.constants.R_OK);
+    } catch (err) {
+      console.warn(`[greet] recording ${file} for ${member.user.tag} can't be read (${err.code || err.message}) — saying the line instead`);
+      return null;
+    }
+    const stream = fs.createReadStream(full);
+    stream.on('error', err => console.warn(`[greet] recording ${file}: ${err.message}`));
+    return stream;
   }
 
   // ─── On request ("!luna greet") ─────────────────────────────────────────────
 
   // Their custom greeting lines, as written ({user} not filled in), or [].
-  const customLines = userId => (readGreetings().get(userId)?.phrases || []).map(p => p.text);
+  const customLines = userId => (readGreetings().get(userId)?.phrases || []).map(p => p.audio ? `${p.text} (recording)` : p.text);
 
   // Their greeting now, in Luna's channel, whatever the cooldown (and it
   // restarts it, so joining right after isn't greeted twice). number: 1-based,
   // one of their custom lines. reroll: a fresh take with a random seed (an
   // ElevenLabs line only). → the sayGreeting() result, or { error:
-  // 'not-in-voice' | 'no-custom' | 'out-of-range' | 'not-elevenlabs', count }.
+  // 'not-in-voice' | 'no-custom' | 'out-of-range' | 'not-elevenlabs' | 'recording', count }.
   function greetNow(member, { number = null, reroll = false } = {}) {
     const connection = session.connection;
     if (!connection || !session.channel) return { error: 'not-in-voice' };
@@ -232,6 +260,7 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
     if ((number != null || reroll) && !count) return { error: 'no-custom', count };
     if (number != null && (number < 1 || number > count)) return { error: 'out-of-range', count };
     const index = number == null ? (reroll ? Math.floor(Math.random() * count) : null) : number - 1;
+    if (reroll && lines[index].audio) return { error: 'recording', count, number: index + 1 };
     if (reroll && lines[index].voice.startsWith('chatterbox:')) return { error: 'not-elevenlabs', count, number: index + 1 };
     lastGreetedAt.set(member.id, Date.now());
     return sayGreeting(member, connection, reroll ? 'new take on request' : 'greeted on request', index, { reroll });

@@ -363,6 +363,21 @@ const keepAlive = setInterval(() => {}, 1000);
       assert.deepStrictEqual([calls[0].sent.voice_settings, calls[0].sent.seed], [{ stability: 0.6 }, 1]);
       say('a line in Luna\'s own voice with settings and seed → sent too');
       fs.rmSync(d, { recursive: true, force: true }); }
+    // A model for greetings: sent as model_id, part of the key.
+    { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-tts-model-'));
+      const audio = () => fs.readdirSync(d).filter(f => f.endsWith('.audio')).sort();
+      const slot = 'greeting:1:1';
+      t = load({ ...EL, TTS_CACHE_DIR: d }, {}, fs);
+      await read(await t.fetchTTSInVoice('Hi.', 'V3', { cache: true, slot })); await settle();
+      assert.strictEqual(calls[0].model, 'eleven_v4_turbo'); const turbo = audio();
+      calls = []; await read(await t.fetchTTSInVoice('Hi.', 'V3', { cache: true, slot, model: 'eleven_v4' })); await settle();
+      assert.deepStrictEqual([calls.length, calls[0].model], [1, 'eleven_v4']); assert.strictEqual(audio().length, 1); assert.notDeepStrictEqual(audio(), turbo);
+      say('a model given → sent as model_id, rendered afresh, the old audio replaced');
+      calls = []; await read(await t.fetchTTSInVoice('Hi.', 'V3', { cache: true, slot, model: 'eleven_v4' })); assert.strictEqual(calls.length, 0);
+      calls = []; await read(await t.fetchTTS('Plain.', { cache: true, model: 'eleven_v4' })); assert.strictEqual(calls[0].model, 'eleven_v4');
+      calls = []; await read(await t.fetchTTS('Answer.')); assert.strictEqual(calls[0].model, 'eleven_v4_turbo');
+      say('…then cached under it; Luna\'s own voice can use it too; everything else stays on ELEVENLABS_MODEL');
+      fs.rmSync(d, { recursive: true, force: true }); }
     // Only ElevenLabs is cached: the local voices always render afresh.
     { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-tts-local-'));
       t = load({ ...CB_CACHE, TTS_CACHE_DIR: d }, {}, fs);

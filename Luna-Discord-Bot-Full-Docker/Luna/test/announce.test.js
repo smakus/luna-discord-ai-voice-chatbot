@@ -229,6 +229,42 @@ async function inChannel(env = {}) {
     await greetX('3 new'); assert.strictEqual(H.S.voiceTts, undefined);
     assert.deepStrictEqual(replies, ['Greeting 3 for **User X** is in a Chatterbox voice; seeds are for ElevenLabs voices only.']);
     await greetX('new'); assert.ok(H.S.voiceTts || /Chatterbox/.test(replies[0])); ok('"new" for a Chatterbox line → says seeds are ElevenLabs only; "new" alone picks a line'); }
+  console.log('recordings and models');
+  { const { loadCustomGreetings } = require('../greetings'); const warns = [];
+    const g = loadCustomGreetings(greetFile({ '371034505349169152': { voice: 'V1', model: 'eleven_v4', phrases: [
+      'Plain {user}.', { text: 'Rec.', audio: 'local/greetings/x.mp3' }, { audio: 'local/greetings/y.mp3' }, { text: 'Bad.', audio: '../secret.mp3', model: 'Not A Model!' }, { text: 'Own.', model: 'eleven_v4_turbo' }] } }), { warn: m => warns.push(m) });
+    const x = g.get('371034505349169152').phrases;
+    assert.deepStrictEqual(x.map(p => [p.text, p.audio, p.model]), [['Plain {user}.', null, 'eleven_v4'], ['Rec.', 'local/greetings/x.mp3', 'eleven_v4'], ['Bad.', null, null], ['Own.', null, 'eleven_v4_turbo']]);
+    assert.ok(warns.some(w => /line 3: a recording needs a "text" too/.test(w)) && warns.some(w => /line 4: "audio" should be a file under Luna\//.test(w)) && warns.some(w => /line 4: model "Not A Model!"/.test(w)), warns.join('\n'));
+    ok('recordings: a file under Luna/ with its text; models: the person\'s, a line\'s own wins; bad ones reported and skipped'); }
+  { const dir = fs.mkdtempSync(pathm.join(pathm.resolve(__dirname, '..', 'local'), 'test-rec-'));
+    const rel = pathm.relative(pathm.resolve(__dirname, '..'), pathm.join(dir, 'take.mp3')); fs.writeFileSync(pathm.join(dir, 'take.mp3'), 'ID3fake');
+    try {
+      const file = greetFile({ '371034505349169152': { voice: 'VOICE1', phrases: ['Plain {user}.', { text: 'Recorded for {user}.', audio: rel, voice: 'VOICE3' }, { text: 'Gone.', audio: 'local/greetings/missing.mp3', voice: 'VOICE3' }] } });
+      const H = await inChannel({ GREETINGS_FILE: file, GREETING_ELEVENLABS_MODEL: 'eleven_v4' }); H.S.names = { '371034505349169152': 'User X', u2: 'Sam' };
+      assert.ok(H.S.logs.some(l => /recording local\/greetings\/missing\.mp3 not found — the line will be said instead/.test(l)));
+      const played = []; const origPlay = H.S.lastConnection.subscribe;
+      const replies = [];
+      const greetX = async args => { H.S.voiceTts = undefined; H.S.tts.length = 0; replies.length = 0; H.T.client.emit('messageCreate', { content: `!luna greet <@371034505349169152> ${args}`, author: { id: 'u1', bot: false },
+        member: { id: 'u1', displayName: 'u1', user: { bot: false } }, mentions: { members: { first: () => ({ id: '371034505349169152', displayName: 'User X', user: { bot: false, tag: 'userx', username: 'userx' } }) } },
+        guild: { id: 'g', members: { cache: new Map() } }, channel: H.text, reply: async r => { replies.push(r); }, react: async () => {} }); await H.wait(120); };
+      await greetX('2');
+      assert.strictEqual(H.S.voiceTts, undefined, 'nothing rendered'); assert.deepStrictEqual(H.S.tts, []);
+      assert.ok(H.S.logs.some(l => new RegExp(`custom greeting 2/3 from recording ${rel.replace(/[.\\/]/g, '\\$&')}: "Recorded for User X\\."`).test(l)));
+      ok('a recording → played from its file, nothing rendered');
+      await greetX('3');
+      assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice, v.model]), [['Gone.', 'VOICE3', 'eleven_v4']]);
+      assert.ok(H.S.logs.some(l => /recording local\/greetings\/missing\.mp3 for userx can't be read .* saying the line instead/.test(l)));
+      ok('its file missing → the line\'s text said in its voice, and logged');
+      await greetX('2 new'); assert.deepStrictEqual(replies, ['Greeting 2 for **User X** is a recording, so there are no new takes of it. `!luna greet @User X 2` plays it.']);
+      await greetX('list'); assert.match(replies[0].content ?? replies[0], /2\. Recorded for \{user\}\. \(recording\)/);
+      ok('"new" on a recording → says it\'s a recording; "list" marks it');
+      await greetX('1'); assert.deepStrictEqual(H.S.voiceTts.map(v => [v.voice, v.model, v.slot]), [['VOICE1', 'eleven_v4', 'greeting:371034505349169152:1']]);
+      ok('GREETING_ELEVENLABS_MODEL → custom lines rendered with it');
+      H.move('u2', null, 'A'); await H.wait(80);
+      const regular = H.S.tts.find(t => /Sam/.test(t.text)); assert.strictEqual(regular.model, 'eleven_v4');
+      ok('…and the regular greeting too');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); } }
   { const H = boot(FAST); await H.start(); const replies = [];
     H.T.client.emit('messageCreate', { content: '!luna greet u1', author: { id: 'u1', bot: false }, member: { id: 'u1', displayName: 'u1', user: { bot: false } },
       mentions: { members: { first: () => null } }, guild: { id: 'g', members: { cache: new Map([['u1', { id: 'u1', displayName: 'u1', user: { username: 'u1' } }]]) } },
