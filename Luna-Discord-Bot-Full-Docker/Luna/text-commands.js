@@ -9,8 +9,9 @@
 //   !luna voices        the Chatterbox voices she can speak in
 //   !luna voice [name] <text> [--file]   say it in one of those voices ("default"
 //                       when no name is given); --file posts a .wav instead
-//   !luna greet <@person|name> [n|list]   say their join greeting now (their
-//                       custom line n, else one at random); list shows their lines
+//   !luna greet <@person|name> [n|list] [new]   say their join greeting now (their
+//                       custom line n, else one at random); list shows their lines;
+//                       new: a fresh take with a random seed, and says the seed
 //
 // Typed questions ("Luna, …") are text-chat.js's; index.js offers each message
 // to that first.
@@ -34,7 +35,7 @@ function helpMessages(command) {
       `\`${command} say <text>\` — say exactly that out loud, word for word`,
       `\`${command} voice <name> <text>\` — say it in one of the cloned voices (add \`--file\` for a .wav)`,
       `\`${command} voices\` — list the voices`,
-      `\`${command} greet @person\` — say their join greeting now (\`${command} greet @person 2\` for their 2nd custom one, \`${command} greet @person list\` to see them)`,
+      `\`${command} greet @person\` — say their join greeting now (\`${command} greet @person 2\` for their 2nd custom one, \`${command} greet @person list\` to see them, \`${command} greet @person 2 new\` for a new take and its seed)`,
       `\`${command} voicecheck\` — check she can hear everyone in the call`,
       `\`${command} wakestats\` — how well "hey Luna" worked for each person today (\`${command} wakestats 7d\` for a week)`,
       `\`${command} help\` — this help`,
@@ -167,9 +168,11 @@ function createTextCommands({ command, wakeLabel, isReady, session, announcer, w
   }
 
   function greetOnRequest(message, args) {
-    const usage = `\`${command} greet @person\` says their join greeting · \`${command} greet @person 2\` their 2nd custom one · \`${command} greet @person list\` shows them`;
+    const usage = `\`${command} greet @person\` says their join greeting · \`${command} greet @person 2\` their 2nd custom one · ` +
+      `\`${command} greet @person list\` shows them · \`${command} greet @person 2 new\` a new take, and its seed`;
     const words = args.replace(/<@!?\d+>/g, ' ').trim().split(/\s+/).filter(Boolean);
-    let option = null;
+    let reroll = false, option = null;
+    if (words.length && /^new$/i.test(words[words.length - 1])) { words.pop(); reroll = true; }
     if (words.length && /^(?:\d{1,3}|list)$/i.test(words[words.length - 1])) option = words.pop().toLowerCase();
     const member = findMember(message, words.join(' '));
     if (!member) {
@@ -182,12 +185,15 @@ function createTextCommands({ command, wakeLabel, isReady, session, announcer, w
       const shown = lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
       return message.reply({ content: `**${name}'s greetings:**\n${shown}`.slice(0, 1990), allowedMentions: { parse: [] } }).catch(() => {});
     }
-    const r = announcer.greetNow(member, { number: option ? Number(option) : null });
+    const r = announcer.greetNow(member, { number: option ? Number(option) : null, reroll });
     if (r.error === 'not-in-voice') return reply(message, "I'm not in a voice channel.");
-    if (r.error === 'no-custom') return reply(message, `**${name}** has no custom greetings. \`${command} greet @${name}\` says a regular one.`);
+    if (r.error === 'no-custom') return reply(message, `**${name}** has no custom greetings${reroll ? ' to try new takes of' : ''}. \`${command} greet @${name}\` says a regular one.`);
     if (r.error === 'out-of-range') return reply(message, `**${name}** has ${r.count} custom greeting${r.count === 1 ? '' : 's'}: pick 1–${r.count}.`);
+    if (r.error === 'not-elevenlabs') return reply(message, `Greeting ${r.number} for **${name}** is in a Chatterbox voice; seeds are for ElevenLabs voices only.`);
     message.react('🔊').catch(() => {});
-    if (r.count) reply(message, `Greeting ${r.number} of ${r.count} for **${name}**.`);
+    if (reroll) reply(message, `New take of greeting ${r.number} of ${r.count} for **${name}**, seed **${r.seed}**. ` +
+      `To keep it, add \`"seed": ${r.seed}\` to that line in greetings.json.`);
+    else if (r.count) reply(message, `Greeting ${r.number} of ${r.count} for **${name}**${r.seed != null ? ` (seed ${r.seed})` : ''}.`);
   }
 
   // "!luna help": the reply, then the second part in the same channel.
