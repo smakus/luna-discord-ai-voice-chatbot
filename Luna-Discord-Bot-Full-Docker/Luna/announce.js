@@ -172,10 +172,13 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
       const own = fillPhrase([pick.text], { name: name || 'friend', user: name || 'friend' });
       const result = { text: own, number: index + 1, count: custom.phrases.length };
       console.log(`[greet] ${member.user.tag} ${why} — custom greeting ${index + 1}/${custom.phrases.length}${pick.voice ? ` in voice ${pick.voice}` : ''}: "${own}"`);
-      if (!pick.voice) { announce(member, connection, own); return result; }
+      // Cached under a slot per person and line: an edited line, or a new
+      // voice ID for it, is rendered afresh and replaces the old audio.
+      const slot = `greeting:${member.id}:${index + 1}`;
+      if (!pick.voice) { announce(member, connection, own, line => fetchTTS(line, { cache: true, slot })); return result; }
       // If that voice can't be had, the normal greeting in the normal voice.
       announce(member, connection, own, async line => {
-        const pt = await fetchTTSInVoice(line, pick.voice, { cache: true });
+        const pt = await fetchTTSInVoice(line, pick.voice, { cache: true, slot });
         if (pt) return pt;
         console.warn(`[greet] custom voice unavailable for ${member.user.tag} — normal greeting instead`);
         return fetchTTS(text, { cache: true });

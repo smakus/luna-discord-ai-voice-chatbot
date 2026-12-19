@@ -33,6 +33,9 @@
 // fillers, the search heads-up): kept on disk once rendered and played from
 // there next time, in the same voice (tts-cache.js). A cached line plays even
 // while its provider is benched — out of credits, say — since it costs nothing.
+// Only ElevenLabs lines are cached; the local voices always render afresh.
+// { cache: true, slot } — the line keeps one cached file; when its script or
+// voice ID changes it's rendered again and the old file deleted.
 //
 // createTTS({ config, fetch, console, fs }) → { fetchTTS, fetchTTSInVoice,
 // checkVoice, describeTTS, expressivePrompt, pronounce, chatterboxVoices,
@@ -431,7 +434,13 @@ function createTTS({ config, fetch, console, fs = null }) {
     return config.TTS_EXPRESSIVE_PROMPT || p.tagPrompt;
   }
 
-  async function fetchTTS(text, { signal, cache = false } = {}) {
+  // Only ElevenLabs audio is cached: it costs credits and time. The local
+  // voices (Chatterbox, Kokoro, …) render for free, so they always render
+  // afresh. slot: tts-cache.js's — one cached file per line (a person's
+  // greeting line), the old one deleted when it's rendered afresh.
+  const cacheable = (cache, provider) => cache && provider === elevenlabs;
+
+  async function fetchTTS(text, { signal, cache = false, slot = null } = {}) {
     for (let i = 0; i < chain.length; i++) {
       if (signal && signal.aborted) return null;
       const provider = chain[i];
@@ -441,8 +450,8 @@ function createTTS({ config, fetch, console, fs = null }) {
       // A sentence that was only a tag ("[laughs]") has nothing left to say.
       if (!spoken) return null;
 
-      if (cache) {
-        const cached = await phraseCache.get(provider.voiceKey(), spoken);
+      if (cacheable(cache, provider)) {
+        const cached = await phraseCache.get(provider.voiceKey(), spoken, { slot });
         if (cached) return cached;
       }
 
@@ -456,7 +465,7 @@ function createTTS({ config, fetch, console, fs = null }) {
           benchedUntil.delete(provider);
           console.log(`[tts] ${provider.name} is working again`);
         }
-        return cache ? phraseCache.store(provider.voiceKey(), spoken, stream) : stream;
+        return cacheable(cache, provider) ? phraseCache.store(provider.voiceKey(), spoken, stream, { slot }) : stream;
       } catch (err) {
         if (err instanceof TTSError && err.kind === 'cancelled') return null;
         const next = chain[i + 1];
@@ -490,20 +499,20 @@ function createTTS({ config, fetch, console, fs = null }) {
     return { provider: elevenlabs, as: voiceId };
   }
 
-  async function fetchTTSInVoice(text, voiceId, { signal, cache = false } = {}) {
+  async function fetchTTSInVoice(text, voiceId, { signal, cache = false, slot = null } = {}) {
     if (!voiceId) return null;
     const { provider, as } = voiceFor(voiceId);
     if (!as || !provider.configured()) return null;
     const spoken = pronounce(TTS_EXPRESSIVE ? provider.speakable(text) : stripAudioTags(text));
     if (!spoken) return null;
-    if (cache) {
-      const cached = await phraseCache.get(provider.voiceKey(as), spoken);
+    if (cacheable(cache, provider)) {
+      const cached = await phraseCache.get(provider.voiceKey(as), spoken, { slot });
       if (cached) return cached;
     }
     if (isBenched(provider)) return null;
     try {
       const stream = await provider.synthesize(spoken, signal, as);
-      return cache ? phraseCache.store(provider.voiceKey(as), spoken, stream) : stream;
+      return cacheable(cache, provider) ? phraseCache.store(provider.voiceKey(as), spoken, stream, { slot }) : stream;
     } catch (err) {
       if (!(err instanceof TTSError && err.kind === 'cancelled')) console.error(`[tts] voice ${voiceId}: ${err.message}`);
       return null;

@@ -13,8 +13,15 @@
 // TTS_CACHE_MAX_MB the files played least recently are deleted. If the folder
 // can't be used, that is logged once and caching turns itself off.
 //
+// Slots: a line that has one audio file at a time (a person's custom greeting
+// line, say) passes a slot name. The slot remembers its file (in .slots.json,
+// so across restarts); when the slot gets a different one — the script was
+// edited, or the voice ID, model or format changed, so the key no longer
+// matches and the line was rendered afresh — the old file is deleted at once
+// instead of lingering until the size limit pushes it out.
+//
 // createTtsCache({ dir, maxBytes, fs, console })
-//   → { get(voice, text) → Promise<stream|null>, store(voice, text, stream) → stream }
+//   → { get(voice, text, { slot }) → Promise<stream|null>, store(voice, text, stream, { slot }) → stream }
 // fs is require('fs'), passed in so the tests can use a temporary folder.
 
 const { PassThrough } = require('stream');
@@ -27,6 +34,8 @@ function createTtsCache({ dir, maxBytes, fs, console }) {
   let total = 0;
   let loading = null;
   let tmpCount = 0;
+  const slots = new Map();   // slot name -> the file it holds
+  const SLOTS_FILE = '.slots.json';
 
   function disable(err) {
     if (off) return;
@@ -42,12 +51,33 @@ function createTtsCache({ dir, maxBytes, fs, console }) {
       for (const name of await fs.promises.readdir(dir)) {
         const file = path.join(dir, name);
         if (name.endsWith('.tmp')) { await fs.promises.unlink(file).catch(() => {}); continue; }
+        if (name.startsWith('.')) continue;   // .slots.json
         const st = await fs.promises.stat(file).catch(() => null);
         if (st?.isFile()) found.push([name, st.size, st.mtimeMs]);
       }
       found.sort((a, b) => a[2] - b[2]);
       for (const [name, size] of found) { files.set(name, size); total += size; }
+      const saved = await fs.promises.readFile(path.join(dir, SLOTS_FILE), 'utf8').catch(() => null);
+      try { for (const [slot, name] of Object.entries(saved ? JSON.parse(saved) : {})) slots.set(slot, name); }
+      catch { console.warn(`[tts] ${SLOTS_FILE} unreadable — starting it afresh`); }
     })().catch(disable);
+  }
+
+  // The slot now holds `name`; the file it held before is deleted, unless
+  // another slot still holds it.
+  function claim(slot, name) {
+    if (!slot || off) return;
+    const before = slots.get(slot);
+    if (before === name) return;
+    slots.set(slot, name);
+    const file = path.join(dir, SLOTS_FILE), tmp = `${file}.${++tmpCount}.tmp`;
+    fs.promises.writeFile(tmp, JSON.stringify(Object.fromEntries(slots), null, 1))
+      .then(() => fs.promises.rename(tmp, file))
+      .catch(err => console.warn(`[tts] couldn't save ${SLOTS_FILE} (${err.message})`));
+    if (!before || [...slots.values()].includes(before)) return;
+    if (files.has(before)) { total -= files.get(before); files.delete(before); }
+    fs.promises.unlink(path.join(dir, before)).catch(() => {});
+    console.log(`[tts] ${slot}: re-rendered, so its old cached audio was deleted`);
   }
 
   const nameOf = (voice, text) => crypto.createHash('sha1').update(`${voice}\n${text}`).digest('hex') + '.audio';
@@ -62,11 +92,12 @@ function createTtsCache({ dir, maxBytes, fs, console }) {
   }
 
   // The cached audio for this line in this voice, or null.
-  async function get(voice, text) {
+  async function get(voice, text, { slot = null } = {}) {
     if (off) return null;
     await load();
     const name = nameOf(voice, text);
     if (off || !files.has(name)) return null;
+    claim(slot, name);
     const size = files.get(name);
     files.delete(name);
     files.set(name, size);                    // now the most recently played
@@ -83,7 +114,7 @@ function createTtsCache({ dir, maxBytes, fs, console }) {
 
   // Passes `src` through unchanged, writing a copy that is kept once the
   // whole of it has arrived.
-  function store(voice, text, src) {
+  function store(voice, text, src, { slot = null } = {}) {
     if (off || !src) return src;
     const name = nameOf(voice, text);
     const file = path.join(dir, name);
@@ -105,6 +136,7 @@ function createTtsCache({ dir, maxBytes, fs, console }) {
         files.delete(name);
         files.set(name, size);
         total += size;
+        claim(slot, name);
         evict();
       } catch (err) {
         discard();

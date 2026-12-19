@@ -68,7 +68,7 @@ async function inChannel(env = {}) {
     ok('their voice unavailable (ElevenLabs down, out of credits, bad voice) → the normal greeting in the normal voice'); }
   { const H = await inChannel({ GREETINGS_FILE: greetFile({ '371034505349169152': { phrases: ['Hi {user}, no special voice.'] } }) }); H.S.names = { '371034505349169152': 'User X' };
     H.move('371034505349169152', null, 'A'); await H.wait(80);
-    assert.deepStrictEqual(H.said(), ['Hi User X, no special voice.']); ok('no voice in the entry → their line in Luna\'s voice'); }
+    assert.deepStrictEqual(H.said(), ['Hi User X, no special voice.']); assert.deepStrictEqual([H.S.tts[0].cache, H.S.tts[0].slot], [true, 'greeting:371034505349169152:1']); ok('no voice in the entry → their line in Luna\'s voice'); }
   { const G = { '371034505349169152': { voice: 'VOICE1', phrases: [{ text: 'Make it so, {user}.', voice: 'chatterbox:stewart' }] },
       '222222222222222222': { voice: 'VOICE1', phrases: [{ text: 'Hi {user}, my usual voice.' }, 42] }, '333333333333333333': { phrases: [{ text: 'Engage, {user}!', voice: 'chatterbox:stewart' }] } };
     const H = await inChannel({ GREETINGS_FILE: greetFile(G) }); H.S.names = { '371034505349169152': 'User X', '222222222222222222': 'Sam', '333333333333333333': 'Ken' };
@@ -147,6 +147,7 @@ async function inChannel(env = {}) {
     await type('!luna greet <@371034505349169152> 2', '371034505349169152');
     assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice]), [['Two for kenbeans.', 'VOICE1']]);
     assert.deepStrictEqual(reacts, ['🔊']); assert.deepStrictEqual(replies, ['Greeting 2 of 3 for **kenbeans**.']);
+    assert.strictEqual(H.S.voiceTts[0].slot, 'greeting:371034505349169152:2', 'cached under its own slot');
     ok('"!luna greet @kenbeans 2" → their 2nd custom line, in their voice, through the join-greeting path');
     await type('!luna greet kenbeans 3');
     assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice]), [['Three for kenbeans.', 'chatterbox:stewart']]);
