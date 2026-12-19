@@ -9,6 +9,8 @@
 //   !luna voices        the Chatterbox voices she can speak in
 //   !luna voice [name] <text> [--file]   say it in one of those voices ("default"
 //                       when no name is given); --file posts a .wav instead
+//   !luna greet <@person|name> [n|list]   say their join greeting now (their
+//                       custom line n, else one at random); list shows their lines
 //
 // Typed questions ("Luna, …") are text-chat.js's; index.js offers each message
 // to that first.
@@ -32,6 +34,7 @@ function helpMessages(command) {
       `\`${command} say <text>\` — say exactly that out loud, word for word`,
       `\`${command} voice <name> <text>\` — say it in one of the cloned voices (add \`--file\` for a .wav)`,
       `\`${command} voices\` — list the voices`,
+      `\`${command} greet @person\` — say their join greeting now (\`${command} greet @person 2\` for their 2nd custom one, \`${command} greet @person list\` to see them)`,
       `\`${command} voicecheck\` — check she can hear everyone in the call`,
       `\`${command} wakestats\` — how well "hey Luna" worked for each person today (\`${command} wakestats 7d\` for a week)`,
       `\`${command} help\` — this help`,
@@ -73,6 +76,7 @@ function createTextCommands({ command, wakeLabel, isReady, session, announcer, w
   const VOICE = new RegExp(`^${escaped}\\s+voice(?:\\s+([\\s\\S]*))?$`, 'i');
   const WAKESTATS = new RegExp(`^${escaped}\\s+wakestats(?:\\s+(\\d+)\\s*([dh]))?\\s*$`, 'i');
   const SAY = new RegExp(`^${escaped}\\s+say\\s+([\\s\\S]+)$`, 'i');
+  const GREET = new RegExp(`^${escaped}\\s+greet(?:\\s+([\\s\\S]*))?$`, 'i');
   // .catch on every reply: a rejected reply (e.g. no send permission) in an
   // async listener is an unhandled rejection, which terminates Node.
   const reply = (message, content) => message.reply(content).catch(() => {});
@@ -99,6 +103,8 @@ function createTextCommands({ command, wakeLabel, isReady, session, announcer, w
       else message.react('🔊').catch(() => {});
       return true;
     }
+    const greetMatch = content.match(GREET);
+    if (greetMatch && !message.author?.bot) { greetOnRequest(message, (greetMatch[1] || '').trim()); return true; }
     if (lower === `${command} leave`) {
       if (!session.connection) { reply(message, "I'm not in a voice channel."); return true; }
       reply(message, 'Bye!');
@@ -141,6 +147,47 @@ function createTextCommands({ command, wakeLabel, isReady, session, announcer, w
         `or "${wakeLabel}, skip" and "${wakeLabel}, stop" to control it.`);
       announcer.introduce(connection);
     });
+  }
+
+  // "!luna greet <@person|name> [n|list]": their join greeting, now.
+  // Who: an @mention, a user ID, or a name (display or user name, exact, then
+  // the start of one), looked for in Luna's voice channel first, then the server.
+  function findMember(message, who) {
+    const mentioned = message.mentions?.members?.first?.();
+    if (mentioned) return mentioned;
+    if (!who) return null;
+    const pools = [session.channel?.members, message.guild?.members?.cache]
+      .map(c => [...(c?.values?.() ?? [])]).filter(p => p.length);
+    const lw = who.toLowerCase();
+    const names = m => [m.displayName, m.user?.globalName, m.user?.username].filter(Boolean).map(n => n.toLowerCase());
+    for (const test of [m => m.id === who, m => names(m).includes(lw), m => names(m).some(n => n.startsWith(lw))]) {
+      for (const pool of pools) { const found = pool.find(test); if (found) return found; }
+    }
+    return null;
+  }
+
+  function greetOnRequest(message, args) {
+    const usage = `\`${command} greet @person\` says their join greeting · \`${command} greet @person 2\` their 2nd custom one · \`${command} greet @person list\` shows them`;
+    const words = args.replace(/<@!?\d+>/g, ' ').trim().split(/\s+/).filter(Boolean);
+    let option = null;
+    if (words.length && /^(?:\d{1,3}|list)$/i.test(words[words.length - 1])) option = words.pop().toLowerCase();
+    const member = findMember(message, words.join(' '));
+    if (!member) {
+      return reply(message, words.length || /<@/.test(args) ? `I can't find **${words.join(' ') || 'them'}** here. Try an @mention.` : usage);
+    }
+    const name = member.displayName || member.user?.username || 'them';
+    const lines = announcer.customLines(member.id);
+    if (option === 'list') {
+      if (!lines.length) return reply(message, `**${name}** has no custom greetings, so they get a regular one.`);
+      const shown = lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
+      return message.reply({ content: `**${name}'s greetings:**\n${shown}`.slice(0, 1990), allowedMentions: { parse: [] } }).catch(() => {});
+    }
+    const r = announcer.greetNow(member, { number: option ? Number(option) : null });
+    if (r.error === 'not-in-voice') return reply(message, "I'm not in a voice channel.");
+    if (r.error === 'no-custom') return reply(message, `**${name}** has no custom greetings. \`${command} greet @${name}\` says a regular one.`);
+    if (r.error === 'out-of-range') return reply(message, `**${name}** has ${r.count} custom greeting${r.count === 1 ? '' : 's'}: pick 1–${r.count}.`);
+    message.react('🔊').catch(() => {});
+    if (r.count) reply(message, `Greeting ${r.number} of ${r.count} for **${name}**.`);
   }
 
   // "!luna help": the reply, then the second part in the same channel.

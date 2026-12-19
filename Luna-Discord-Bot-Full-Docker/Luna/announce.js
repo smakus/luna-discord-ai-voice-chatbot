@@ -146,11 +146,18 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
     const now = Date.now();
     if (now - (lastGreetedAt.get(member.id) || 0) < config.GREET_COOLDOWN_MS) return;
     lastGreetedAt.set(member.id, now);
+    sayGreeting(member, connection, 'joined');
+  }
 
+  // Their greeting, said now: one of their custom lines (number: that one,
+  // 0-based; else one at random) in its voice, else the normal greeting.
+  // → { text, number, count } (number/count 1-based, for their custom lines; 0 for none)
+  function sayGreeting(member, connection, why, number = null) {
     if (isBotLike(member)) {
       const text = botLine(member, BOT_JOINS, 'A bot has joined.');
-      console.log(`[greet] ${member.user.tag} (bot) joined — "${text}"`);
-      return announce(member, connection, text);
+      console.log(`[greet] ${member.user.tag} (bot) ${why} — "${text}"`);
+      announce(member, connection, text);
+      return { text, number: 0, count: 0 };
     }
 
     const name = speakableName(member.displayName);
@@ -160,20 +167,43 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
     const custom = CUSTOM_GREETINGS.get(member.id);
     if (custom) {
       // One of their lines, in that line's voice (its own, else theirs).
-      const pick = custom.phrases[Math.floor(Math.random() * custom.phrases.length)];
+      const index = number ?? Math.floor(Math.random() * custom.phrases.length);
+      const pick = custom.phrases[index];
       const own = fillPhrase([pick.text], { name: name || 'friend', user: name || 'friend' });
-      console.log(`[greet] ${member.user.tag} joined — custom greeting${pick.voice ? ` in voice ${pick.voice}` : ''}: "${own}"`);
-      if (!pick.voice) return announce(member, connection, own);
+      const result = { text: own, number: index + 1, count: custom.phrases.length };
+      console.log(`[greet] ${member.user.tag} ${why} — custom greeting ${index + 1}/${custom.phrases.length}${pick.voice ? ` in voice ${pick.voice}` : ''}: "${own}"`);
+      if (!pick.voice) { announce(member, connection, own); return result; }
       // If that voice can't be had, the normal greeting in the normal voice.
-      return announce(member, connection, own, async line => {
+      announce(member, connection, own, async line => {
         const pt = await fetchTTSInVoice(line, pick.voice, { cache: true });
         if (pt) return pt;
         console.warn(`[greet] custom voice unavailable for ${member.user.tag} — normal greeting instead`);
         return fetchTTS(text, { cache: true });
       });
+      return result;
     }
-    console.log(`[greet] ${member.user.tag} joined — "${text}"`);
+    console.log(`[greet] ${member.user.tag} ${why} — "${text}"`);
     announce(member, connection, text);
+    return { text, number: 0, count: 0 };
+  }
+
+  // ─── On request ("!luna greet") ─────────────────────────────────────────────
+
+  // Their custom greeting lines, as written ({user} not filled in), or [].
+  const customLines = userId => (CUSTOM_GREETINGS.get(userId)?.phrases || []).map(p => p.text);
+
+  // Their greeting now, in Luna's channel, whatever the cooldown (and it
+  // restarts it, so joining right after isn't greeted twice). number: 1-based,
+  // one of their custom lines. → the sayGreeting() result, or { error:
+  // 'not-in-voice' | 'no-custom' | 'out-of-range', count }.
+  function greetNow(member, { number = null } = {}) {
+    const connection = session.connection;
+    if (!connection || !session.channel) return { error: 'not-in-voice' };
+    const count = customLines(member.id).length;
+    if (number != null && !count) return { error: 'no-custom', count };
+    if (number != null && (number < 1 || number > count)) return { error: 'out-of-range', count };
+    lastGreetedAt.set(member.id, Date.now());
+    return sayGreeting(member, connection, 'greeted on request', number == null ? null : number - 1);
   }
 
   // ─── Farewells ──────────────────────────────────────────────────────────────
@@ -242,7 +272,7 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
     }, config.LEAVE_DELAY_MS);
   }
 
-  return { describeCustomGreetings, introduce, onJoin, onLeave };
+  return { describeCustomGreetings, introduce, onJoin, onLeave, greetNow, customLines };
 }
 
 module.exports = { createAnnouncer };
