@@ -68,14 +68,14 @@ async function inChannel(env = {}) {
     ok('their voice unavailable (ElevenLabs down, out of credits, bad voice) → the normal greeting in the normal voice'); }
   { const H = await inChannel({ GREETINGS_FILE: greetFile({ '371034505349169152': { phrases: ['Hi {user}, no special voice.'] } }) }); H.S.names = { '371034505349169152': 'User X' };
     H.move('371034505349169152', null, 'A'); await H.wait(80);
-    assert.deepStrictEqual(H.said(), ['Hi User X, no special voice.']); ok('no voice in the entry → their line in Luna\'s voice'); }
+    assert.deepStrictEqual(H.said(), ['Hi User X, no special voice.']); assert.deepStrictEqual([H.S.tts[0].cache, H.S.tts[0].slot], [true, 'greeting:371034505349169152:1']); ok('no voice in the entry → their line in Luna\'s voice'); }
   { const G = { '371034505349169152': { voice: 'VOICE1', phrases: [{ text: 'Make it so, {user}.', voice: 'chatterbox:stewart' }] },
       '222222222222222222': { voice: 'VOICE1', phrases: [{ text: 'Hi {user}, my usual voice.' }, 42] }, '333333333333333333': { phrases: [{ text: 'Engage, {user}!', voice: 'chatterbox:stewart' }] } };
     const H = await inChannel({ GREETINGS_FILE: greetFile(G) }); H.S.names = { '371034505349169152': 'User X', '222222222222222222': 'Sam', '333333333333333333': 'Ken' };
     assert.ok(H.S.logs.some(l => /222222222222222222: a phrase should be text or \{ "text", "voice" \} — skipped/.test(l)));
     H.move('371034505349169152', null, 'A'); await H.wait(80); H.move('222222222222222222', null, 'A'); await H.wait(80); H.move('333333333333333333', null, 'A'); await H.wait(80);
     assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice]), [['Make it so, User X.', 'chatterbox:stewart'], ['Hi Sam, my usual voice.', 'VOICE1'], ['Engage, Ken!', 'chatterbox:stewart']]);
-    assert.ok(H.S.logs.some(l => /custom greeting in voice chatterbox:stewart: "Make it so, User X\."/.test(l)));
+    assert.ok(H.S.logs.some(l => /custom greeting 1\/1 in voice chatterbox:stewart: "Make it so, User X\."/.test(l)));
     ok('a phrase with its own voice → said in that voice; { text } alone → the person\'s voice; a person without a voice can still have a voiced line; a bad phrase is reported'); }
   { const H = await inChannel({ GREETINGS_FILE: greetFile({ 'User X': { phrases: ['x'] }, '371034505349169152': { voice: 'V' } }) });
     assert.ok(H.S.logs.some(l => /"User X" is not a Discord user ID — skipped/.test(l)) && H.S.logs.some(l => /371034505349169152: no phrases — skipped/.test(l)));
@@ -129,6 +129,74 @@ async function inChannel(env = {}) {
   { const H = await inChannel({ GREET_ON_JOIN: 'false' });
     H.move('u2', null, 'A'); await H.wait(80);
     assert.deepStrictEqual(H.said(), []); ok('GREET_ON_JOIN=false → no greetings'); }
+
+  console.log('!luna greet');
+  { const G = { '371034505349169152': { voice: 'VOICE1', phrases: ['One for {user}.', 'Two for {user}.', { text: 'Three for {user}.', voice: 'chatterbox:stewart' }] } };
+    const H = await inChannel({ GREETINGS_FILE: greetFile(G) }); H.S.names = { u1: 'smakus', '371034505349169152': 'kenbeans', u2: 'Sam' };
+    H.put('u2', 'B');   // Sam is on the server, not in Luna's channel
+    const replies = [], reacts = [];
+    const mem = uid => ({ id: uid, displayName: H.S.names[uid] || uid, user: { bot: false, tag: uid, username: uid } });
+    const server = new Map(['u1', '371034505349169152', 'u2'].map(id => [id, mem(id)]));
+    const type = async (content, mentioned = null) => {
+      replies.length = 0; reacts.length = 0; H.S.tts.length = 0; H.S.voiceTts = undefined;
+      H.T.client.emit('messageCreate', { content, author: { id: 'u1', bot: false }, member: mem('u1'),
+        mentions: { members: { first: () => mentioned && mem(mentioned) } }, guild: { id: 'g', members: { cache: server } },
+        channel: H.text, reply: async r => { replies.push(typeof r === 'string' ? r : r.content); }, react: async e => { reacts.push(e); } });
+      await H.wait(80);
+    };
+    await type('!luna greet <@371034505349169152> 2', '371034505349169152');
+    assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice]), [['Two for kenbeans.', 'VOICE1']]);
+    assert.deepStrictEqual(reacts, ['🔊']); assert.deepStrictEqual(replies, ['Greeting 2 of 3 for **kenbeans**.']);
+    assert.strictEqual(H.S.voiceTts[0].slot, 'greeting:371034505349169152:2', 'cached under its own slot');
+    ok('"!luna greet @kenbeans 2" → their 2nd custom line, in their voice, through the join-greeting path');
+    await type('!luna greet kenbeans 3');
+    assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice]), [['Three for kenbeans.', 'chatterbox:stewart']]);
+    ok('by name, a line with its own voice → that voice');
+    await type('!luna greet ken');
+    assert.strictEqual(H.S.voiceTts.length, 1); assert.match(H.S.voiceTts[0].text, /^(One|Two|Three) for kenbeans\.$/);
+    assert.match(replies[0], /^Greeting [123] of 3 for \*\*kenbeans\*\*\.$/);
+    ok('no number → one at random, and the reply says which, for picking it again');
+    await type('!luna greet ken 2'); assert.strictEqual(H.S.voiceTts.length, 1);
+    ok('right after another → still said (no cooldown on request)');
+    await type('!luna greet <@371034505349169152> list', '371034505349169152');
+    assert.deepStrictEqual(replies, ["**kenbeans's greetings:**\n1. One for {user}.\n2. Two for {user}.\n3. Three for {user}."]);
+    assert.strictEqual(H.S.voiceTts, undefined); assert.deepStrictEqual(H.said(), []);
+    ok('"list" → their lines numbered, nothing said');
+    await type('!luna greet kenbeans 4'); assert.deepStrictEqual(replies, ['**kenbeans** has 3 custom greetings: pick 1–3.']);
+    await type('!luna greet kenbeans 0'); assert.deepStrictEqual(replies, ['**kenbeans** has 3 custom greetings: pick 1–3.']);
+    assert.deepStrictEqual(H.said(), []); ok('a number out of range → says the range, nothing said');
+    await type('!luna greet Sam');
+    assert.strictEqual(H.said().length, 1); assert.ok(/Sam/.test(H.said()[0]) && !/for /.test(H.said()[0]), H.said()[0]);
+    assert.deepStrictEqual(reacts, ['🔊']); assert.deepStrictEqual(replies, []);
+    ok('someone without custom greetings (and not in the channel) → the regular greeting with their name');
+    await type('!luna greet Sam 1'); assert.match(replies[0], /\*\*Sam\*\* has no custom greetings/); assert.deepStrictEqual(H.said(), []);
+    await type('!luna greet Sam list'); assert.match(replies[0], /\*\*Sam\*\* has no custom greetings, so they get a regular one/);
+    ok('a number or "list" for someone without custom greetings → says so');
+    await type('!luna greet nobodyhere'); assert.match(replies[0], /can't find \*\*nobodyhere\*\*/);
+    await type('!luna greet'); assert.match(replies[0], /!luna greet @person.*list/);
+    ok('unknown name → "can\'t find", nothing after greet → how to use it');
+    await type('!luna greet ken 1'); const before = H.said().length;
+    H.move('371034505349169152', null, 'A'); await H.wait(80); assert.strictEqual(H.said().length, before);
+    ok('joining right after an on-request greeting → not greeted twice (cooldown restarted)'); }
+  { const file = greetFile({ '371034505349169152': { voice: 'VOICE1', phrases: ['Old line for {user}.'] } });
+    const H = await inChannel({ GREETINGS_FILE: file }); H.S.names = { '371034505349169152': 'User X' };
+    const greetX = async () => { H.S.voiceTts = undefined; H.T.client.emit('messageCreate', { content: '!luna greet <@371034505349169152> 1', author: { id: 'u1', bot: false },
+      member: { id: 'u1', displayName: 'u1', user: { bot: false } }, mentions: { members: { first: () => ({ id: '371034505349169152', displayName: 'User X', user: { bot: false, tag: 'userx', username: 'userx' } }) } },
+      guild: { id: 'g', members: { cache: new Map() } }, channel: H.text, reply: async () => {}, react: async () => {} }); await H.wait(80); };
+    await greetX(); assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice]), [['Old line for User X.', 'VOICE1']]);
+    fs.writeFileSync(file, JSON.stringify({ '371034505349169152': { voice: 'VOICE1', phrases: [{ text: 'New line for {user}!', voice: 'VOICE2' }] } }));
+    await greetX(); assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice, v.slot]), [['New line for User X!', 'VOICE2', 'greeting:371034505349169152:1']]);
+    assert.ok(H.S.logs.some(l => /\[greet\] .* changed — re-read it/.test(l)));
+    ok('greetings.json edited while running (December 2026: a new voice ID was ignored until a restart) → the next greeting uses the new text and voice, same slot');
+    H.move('371034505349169152', null, 'B'); await H.wait(20);
+    fs.writeFileSync(file, JSON.stringify({ '371034505349169152': { phrases: ['Third for {user}.'] } }));
+    await H.wait(450); H.move('371034505349169152', 'B', 'A'); await H.wait(80);
+    assert.deepStrictEqual(H.said().slice(-1), ['Third for User X.']); ok('…and the same for a greeting on joining'); }
+  { const H = boot(FAST); await H.start(); const replies = [];
+    H.T.client.emit('messageCreate', { content: '!luna greet u1', author: { id: 'u1', bot: false }, member: { id: 'u1', displayName: 'u1', user: { bot: false } },
+      mentions: { members: { first: () => null } }, guild: { id: 'g', members: { cache: new Map([['u1', { id: 'u1', displayName: 'u1', user: { username: 'u1' } }]]) } },
+      channel: H.text, reply: async r => { replies.push(r); }, react: async () => {} });
+    await H.wait(30); assert.deepStrictEqual(replies, ["I'm not in a voice channel."]); ok('Luna not in voice → says so'); }
 
   console.log('leave farewells');
   { const H = await inChannel({ FAREWELL_PHRASES: '{name} left. Bye, {name}!' });

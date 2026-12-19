@@ -11,6 +11,7 @@
 //   isIgnored(id)       IGNORED_USER_IDS
 //   wakeLabel           the wake phrase as said in the intro ("hey Luna")
 
+const fs = require('fs');
 const path = require('path');
 const { fillPhrase, speakableName } = require('./phrases');
 const { loadCustomGreetings } = require('./greetings');
@@ -80,15 +81,31 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
   // a Chatterbox clone) — or a voice of the phrase's own. Same cooldown and switches as the normal greeting; on
   // any problem with the custom voice, the normal greeting plays.
   // GREET_ON_JOIN=regular: everyone gets the regular greeting; the file stays.
-  const CUSTOM_GREETINGS = config.GREET_ON_JOIN === 'custom'
-    ? loadCustomGreetings(path.resolve(__dirname, config.GREETINGS_FILE), { warn: message => console.warn(message) })
-    : new Map();
+  // The file is re-read whenever it changes (its modification time or size
+  // differs from the last read), checked each time a greeting is about to be
+  // said: an edited line or voice ID takes effect at once, no restart, and is
+  // rendered afresh (tts-cache.js slots replace its old audio).
+  const GREETINGS_PATH = path.resolve(__dirname, config.GREETINGS_FILE);
+  let customGreetings = new Map(), greetingsStamp = null;
+  function readGreetings() {
+    if (config.GREET_ON_JOIN !== 'custom') return customGreetings;
+    const st = (() => { try { return fs.statSync(GREETINGS_PATH); } catch { return null; } })();
+    const stamp = st ? `${st.mtimeMs}:${st.size}` : 'missing';
+    if (stamp === greetingsStamp) return customGreetings;
+    const first = greetingsStamp === null;
+    greetingsStamp = stamp;
+    customGreetings = loadCustomGreetings(GREETINGS_PATH, { warn: message => console.warn(message) });
+    if (!first) { console.log(`[greet] ${config.GREETINGS_FILE} changed — re-read it`); describeCustomGreetings(); }
+    return customGreetings;
+  }
 
-  // At startup: who has one, and whether their voices exist (no credits used).
+  // At startup (and after the file changes): who has one, and whether their
+  // voices exist (no credits used).
   function describeCustomGreetings() {
-    if (!CUSTOM_GREETINGS.size) return;
-    console.log(`[greet] custom greetings for ${[...CUSTOM_GREETINGS].map(([id, g]) => g.name || id).join(', ')}`);
-    for (const [id, g] of CUSTOM_GREETINGS) {
+    const all = readGreetings();
+    if (!all.size) return;
+    console.log(`[greet] custom greetings for ${[...all].map(([id, g]) => g.name || id).join(', ')}`);
+    for (const [id, g] of all) {
       for (const voice of new Set(g.phrases.map(p => p.voice).filter(Boolean))) {
         checkVoice(voice).then(({ name, reason }) => {
           if (!name) console.warn(`[greet] ${g.name || id}: voice ${voice} unavailable (${reason}) — they'll get the normal greeting when it's picked`);
@@ -146,34 +163,67 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
     const now = Date.now();
     if (now - (lastGreetedAt.get(member.id) || 0) < config.GREET_COOLDOWN_MS) return;
     lastGreetedAt.set(member.id, now);
+    sayGreeting(member, connection, 'joined');
+  }
 
+  // Their greeting, said now: one of their custom lines (number: that one,
+  // 0-based; else one at random) in its voice, else the normal greeting.
+  // → { text, number, count } (number/count 1-based, for their custom lines; 0 for none)
+  function sayGreeting(member, connection, why, number = null) {
     if (isBotLike(member)) {
       const text = botLine(member, BOT_JOINS, 'A bot has joined.');
-      console.log(`[greet] ${member.user.tag} (bot) joined — "${text}"`);
-      return announce(member, connection, text);
+      console.log(`[greet] ${member.user.tag} (bot) ${why} — "${text}"`);
+      announce(member, connection, text);
+      return { text, number: 0, count: 0 };
     }
 
     const name = speakableName(member.displayName);
     const text = name
       ? fillPhrase(GREETINGS, { name })
       : 'Someone just joined. Hey there, welcome in!';
-    const custom = CUSTOM_GREETINGS.get(member.id);
+    const custom = readGreetings().get(member.id);
     if (custom) {
       // One of their lines, in that line's voice (its own, else theirs).
-      const pick = custom.phrases[Math.floor(Math.random() * custom.phrases.length)];
+      const index = number ?? Math.floor(Math.random() * custom.phrases.length);
+      const pick = custom.phrases[index];
       const own = fillPhrase([pick.text], { name: name || 'friend', user: name || 'friend' });
-      console.log(`[greet] ${member.user.tag} joined — custom greeting${pick.voice ? ` in voice ${pick.voice}` : ''}: "${own}"`);
-      if (!pick.voice) return announce(member, connection, own);
+      const result = { text: own, number: index + 1, count: custom.phrases.length };
+      console.log(`[greet] ${member.user.tag} ${why} — custom greeting ${index + 1}/${custom.phrases.length}${pick.voice ? ` in voice ${pick.voice}` : ''}: "${own}"`);
+      // Cached under a slot per person and line: an edited line, or a new
+      // voice ID for it, is rendered afresh and replaces the old audio.
+      const slot = `greeting:${member.id}:${index + 1}`;
+      if (!pick.voice) { announce(member, connection, own, line => fetchTTS(line, { cache: true, slot })); return result; }
       // If that voice can't be had, the normal greeting in the normal voice.
-      return announce(member, connection, own, async line => {
-        const pt = await fetchTTSInVoice(line, pick.voice, { cache: true });
+      announce(member, connection, own, async line => {
+        const pt = await fetchTTSInVoice(line, pick.voice, { cache: true, slot });
         if (pt) return pt;
         console.warn(`[greet] custom voice unavailable for ${member.user.tag} — normal greeting instead`);
         return fetchTTS(text, { cache: true });
       });
+      return result;
     }
-    console.log(`[greet] ${member.user.tag} joined — "${text}"`);
+    console.log(`[greet] ${member.user.tag} ${why} — "${text}"`);
     announce(member, connection, text);
+    return { text, number: 0, count: 0 };
+  }
+
+  // ─── On request ("!luna greet") ─────────────────────────────────────────────
+
+  // Their custom greeting lines, as written ({user} not filled in), or [].
+  const customLines = userId => (readGreetings().get(userId)?.phrases || []).map(p => p.text);
+
+  // Their greeting now, in Luna's channel, whatever the cooldown (and it
+  // restarts it, so joining right after isn't greeted twice). number: 1-based,
+  // one of their custom lines. → the sayGreeting() result, or { error:
+  // 'not-in-voice' | 'no-custom' | 'out-of-range', count }.
+  function greetNow(member, { number = null } = {}) {
+    const connection = session.connection;
+    if (!connection || !session.channel) return { error: 'not-in-voice' };
+    const count = customLines(member.id).length;
+    if (number != null && !count) return { error: 'no-custom', count };
+    if (number != null && (number < 1 || number > count)) return { error: 'out-of-range', count };
+    lastGreetedAt.set(member.id, Date.now());
+    return sayGreeting(member, connection, 'greeted on request', number == null ? null : number - 1);
   }
 
   // ─── Farewells ──────────────────────────────────────────────────────────────
@@ -242,7 +292,7 @@ function createAnnouncer({ config, console, session, playback, fetchTTS, fetchTT
     }, config.LEAVE_DELAY_MS);
   }
 
-  return { describeCustomGreetings, introduce, onJoin, onLeave };
+  return { describeCustomGreetings, introduce, onJoin, onLeave, greetNow, customLines };
 }
 
 module.exports = { createAnnouncer };

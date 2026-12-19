@@ -272,6 +272,7 @@ const keepAlive = setInterval(() => {}, 1000);
   assert.strictEqual(t.pronounce('ok smakus'), 'fine smakus');
   assert.strictEqual(logs.filter(l => /NAME_PRONUNCIATIONS entry .* ignored/.test(l)).length, 2); say('malformed entries → warned and ignored, the rest still apply');
   real('phrase cache');
+  const CB_CACHE = { ...EL, CHATTERBOX_URL: 'http://chatterbox/v1/audio/speech' };
   { const fs = require('fs'), os = require('os'), path = require('path');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-tts-cache-'));
     const cached = (env, s) => load({ ...env, TTS_CACHE_DIR: dir }, s, fs);
@@ -308,6 +309,43 @@ const keepAlive = setInterval(() => {}, 1000);
     assert.ok(total <= 1024 * 1024, `kept under the cap (${total})`); calls = [];
     await read(await t.fetchTTS('D.', { cache: true })); assert.strictEqual(calls.length, 0, 'the newest stays');
     say('past TTS_CACHE_MAX_MB → least recently played deleted');
+    // Slots: one cached file per greeting line; re-rendered → the old one deleted.
+    { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-tts-slots-'));
+      const audio = () => fs.readdirSync(d).filter(f => f.endsWith('.audio')).sort();
+      const slot = 'greeting:371034505349169152:2';
+      t = load({ ...EL, TTS_CACHE_DIR: d }, {}, fs);
+      await read(await t.fetchTTSInVoice('Two for kenbeans.', 'V9', { cache: true, slot })); await settle();
+      const first = audio(); assert.strictEqual(first.length, 1);
+      calls = []; await read(await t.fetchTTSInVoice('Two for kenbeans.', 'V9', { cache: true, slot })); await settle();
+      assert.strictEqual(calls.length, 0); assert.deepStrictEqual(audio(), first);
+      say('same voice ID and script → played from the cache, no request');
+      calls = []; await read(await t.fetchTTSInVoice('Two for kenbeans!', 'V9', { cache: true, slot })); await settle();
+      assert.strictEqual(calls.length, 1); const second = audio();
+      assert.strictEqual(second.length, 1); assert.notDeepStrictEqual(second, first);
+      assert.ok(logs.some(l => /greeting:371034505349169152:2: re-rendered, so its old cached audio was deleted/.test(l)));
+      say('script edited → rendered afresh, and the old file deleted');
+      t = load({ ...EL, TTS_CACHE_DIR: d }, {}, fs);   // a restart: the slot is remembered in .slots.json
+      calls = []; await read(await t.fetchTTSInVoice('Two for kenbeans!', 'V10', { cache: true, slot })); await settle();
+      assert.strictEqual(calls.length, 1); assert.ok(calls[0].url.includes('/text-to-speech/V10/'));
+      assert.strictEqual(audio().length, 1); assert.notDeepStrictEqual(audio(), second);
+      say('voice ID changed (after a restart) → rendered in the new voice, the old file deleted');
+      await read(await t.fetchTTSInVoice('One for kenbeans.', 'V10', { cache: true, slot: 'greeting:371034505349169152:1' }));
+      await read(await t.fetchTTS('Let me look.', { cache: true })); await settle();
+      assert.strictEqual(audio().length, 3); say('other lines (other slots, or none) are left alone');
+      fs.rmSync(d, { recursive: true, force: true }); }
+    // Only ElevenLabs is cached: the local voices always render afresh.
+    { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-tts-local-'));
+      t = load({ ...CB_CACHE, TTS_CACHE_DIR: d }, {}, fs);
+      for (let i = 0; i < 2; i++) { await read(await t.fetchTTSInVoice('Hi.', 'chatterbox:tupac', { cache: true, slot: 'greeting:1:1' })); await settle(); }
+      assert.strictEqual(calls.filter(c => c.who === 'cb').length, 2);
+      t = load({ ...BASE, TTS_CACHE_DIR: d }, {}, fs);
+      for (let i = 0; i < 2; i++) { await read(await t.fetchTTS('Hello.', { cache: true })); await settle(); }
+      assert.strictEqual(calls.filter(c => c.who === 'kokoro').length, 2);
+      t = load({ ...EL, TTS_CACHE_DIR: d }, { el: [res(402, { detail: { code: 'insufficient_credits' } })] }, fs);
+      await read(await t.fetchTTS('Fallback line.', { cache: true })); await settle();
+      assert.deepStrictEqual(fs.readdirSync(d).filter(f => f.endsWith('.audio')), []);
+      say('Chatterbox, Kokoro, and Kokoro standing in for ElevenLabs → never cached');
+      fs.rmSync(d, { recursive: true, force: true }); }
     fs.writeFileSync(path.join(dir, 'a-file'), '');   // a folder inside a file can't be made
     t = load({ ...EL, TTS_CACHE_DIR: path.join(dir, 'a-file', 'cache') }, {}, fs); await read(await t.fetchTTS('Hi.', { cache: true })); await t.fetchTTS('Hi.', { cache: true });
     assert.strictEqual(logs.filter(l => /phrase cache off/.test(l)).length, 1); say("folder can't be used → warned once, lines still play");
