@@ -147,6 +147,8 @@ const SETTINGS = [
   { name: 'ELEVENLABS_API_KEY', type: 'secret' },
   { name: 'ELEVENLABS_VOICE_ID', type: 'string' },
   { name: 'ELEVENLABS_MODEL', type: 'string', default: 'eleven_v4_turbo' },
+  // Join greetings' model (greetings.json can set one per person or line); empty = ELEVENLABS_MODEL.
+  { name: 'GREETING_ELEVENLABS_MODEL', type: 'string', default: '' },
   { name: 'ELEVENLABS_OUTPUT_FORMAT', type: 'string', default: 'mp3_44100_128' },
   { name: 'ELEVENLABS_BASE_URL', type: 'string', default: 'https://api.elevenlabs.io' },
   { name: 'ELEVENLABS_TIMEOUT_MS', type: 'int', default: 10000, min: 1 },

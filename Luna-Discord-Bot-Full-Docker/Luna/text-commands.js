@@ -189,6 +189,7 @@ function createTextCommands({ command, wakeLabel, isReady, session, announcer, w
     if (r.error === 'not-in-voice') return reply(message, "I'm not in a voice channel.");
     if (r.error === 'no-custom') return reply(message, `**${name}** has no custom greetings${reroll ? ' to try new takes of' : ''}. \`${command} greet @${name}\` says a regular one.`);
     if (r.error === 'out-of-range') return reply(message, `**${name}** has ${r.count} custom greeting${r.count === 1 ? '' : 's'}: pick 1–${r.count}.`);
+    if (r.error === 'recording') return reply(message, `Greeting ${r.number} for **${name}** is a recording, so there are no new takes of it. \`${command} greet @${name} ${r.number}\` plays it.`);
     if (r.error === 'not-elevenlabs') return reply(message, `Greeting ${r.number} for **${name}** is in a Chatterbox voice; seeds are for ElevenLabs voices only.`);
     message.react('🔊').catch(() => {});
     if (reroll) reply(message, `New take of greeting ${r.number} of ${r.count} for **${name}**, seed **${r.seed}**. ` +

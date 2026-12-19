@@ -604,6 +604,8 @@ A few people can get their own join greeting, optionally in their own voice (Ele
 - Same cooldown and switches as the normal greeting. If the picked phrase's voice can't be used (ElevenLabs down or out of credits, Chatterbox not running, unknown voice), they get the normal greeting in the normal voice.
 - Voice settings, only for the voices you want to change: `"settings": { "stability": 0.3, "similarity_boost": 0.8 }` (each 0–1) and `"seed": 1234567`, on the person (all their lines) or on a phrase object (wins, merged setting by setting). Left out, the voice's own saved settings from the ElevenLabs site are used. Eleven v4 uses only stability (lower = more expressive and varied) and similarity; `style`, `speed` and `use_speaker_boost` are accepted for other models. ElevenLabs voices only. Bad values are reported in the log and skipped.
 - A seed makes a re-render likely, not certain, to sound the same. To find a take you like, use `!luna greet @person 2 new`: Luna says greeting 2 with a random seed and replies with the seed. Add `"seed": <that number>` to that phrase (a plain phrase becomes `{ "text": "…", "seed": … }`) and that exact take plays from then on: each take is kept in the cache under its seed.
+- `"model"` picks the ElevenLabs model a person's or line's greeting renders with (`"eleven_v4"`, say); `GREETING_ELEVENLABS_MODEL` sets it for all join greetings. Luna's answers stay on `ELEVENLABS_MODEL`.
+- A recording instead: download a take you like from the ElevenLabs site, put it under `Luna/local/` and give the line `"audio": "local/greetings/userx-3.mp3"` with `"text"` (what it says). It plays exactly as recorded, costing nothing; if the file can't be read, the text is said in the line's voice instead.
 - `!luna greet @person [n]` says their greeting now (`!luna greet @person list` shows them numbered).
 - Cached audio is replaced when a phrase's text, voice, settings or seed change.
 - `Luna/local/` is mounted into the container and ignored by git. Luna re-reads the file when it changes: no restart or rebuild. The startup log lists who has a custom greeting and warns about voices ElevenLabs or Chatterbox doesn't know (checking costs no credits).
@@ -644,6 +646,7 @@ INTRO_PHRASES=Luna reporting for duty. Say {wake} if you need me.
 | `INTRO_PHRASES` / `GREET_PHRASES` / `FAREWELL_PHRASES` | built-in | Custom wording (see [Announcements](#announcements)) |
 | `BOT_JOIN_PHRASES` / `BOT_LEAVE_PHRASES` | `{name} has joined.` / `{name} has left.` | Wording for bots and `IGNORED_USER_IDS` joining and leaving (on with `GREET_ON_JOIN` / `ANNOUNCE_LEAVE`) |
 | `GREETINGS_FILE` | `local/greetings.json` | Per-person join greetings and voices (see [Custom greetings](#custom-greetings)) |
+| `GREETING_ELEVENLABS_MODEL` | *(empty: `ELEVENLABS_MODEL`)* | The ElevenLabs model join greetings render with. `greetings.json` can also set one per person or line |
 
 </details>
 
