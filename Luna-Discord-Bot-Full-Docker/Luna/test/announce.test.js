@@ -178,6 +178,20 @@ async function inChannel(env = {}) {
     await type('!luna greet ken 1'); const before = H.said().length;
     H.move('371034505349169152', null, 'A'); await H.wait(80); assert.strictEqual(H.said().length, before);
     ok('joining right after an on-request greeting → not greeted twice (cooldown restarted)'); }
+  { const file = greetFile({ '371034505349169152': { voice: 'VOICE1', phrases: ['Old line for {user}.'] } });
+    const H = await inChannel({ GREETINGS_FILE: file }); H.S.names = { '371034505349169152': 'User X' };
+    const greetX = async () => { H.S.voiceTts = undefined; H.T.client.emit('messageCreate', { content: '!luna greet <@371034505349169152> 1', author: { id: 'u1', bot: false },
+      member: { id: 'u1', displayName: 'u1', user: { bot: false } }, mentions: { members: { first: () => ({ id: '371034505349169152', displayName: 'User X', user: { bot: false, tag: 'userx', username: 'userx' } }) } },
+      guild: { id: 'g', members: { cache: new Map() } }, channel: H.text, reply: async () => {}, react: async () => {} }); await H.wait(80); };
+    await greetX(); assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice]), [['Old line for User X.', 'VOICE1']]);
+    fs.writeFileSync(file, JSON.stringify({ '371034505349169152': { voice: 'VOICE1', phrases: [{ text: 'New line for {user}!', voice: 'VOICE2' }] } }));
+    await greetX(); assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice, v.slot]), [['New line for User X!', 'VOICE2', 'greeting:371034505349169152:1']]);
+    assert.ok(H.S.logs.some(l => /\[greet\] .* changed — re-read it/.test(l)));
+    ok('greetings.json edited while running (December 2026: a new voice ID was ignored until a restart) → the next greeting uses the new text and voice, same slot');
+    H.move('371034505349169152', null, 'B'); await H.wait(20);
+    fs.writeFileSync(file, JSON.stringify({ '371034505349169152': { phrases: ['Third for {user}.'] } }));
+    await H.wait(450); H.move('371034505349169152', 'B', 'A'); await H.wait(80);
+    assert.deepStrictEqual(H.said().slice(-1), ['Third for User X.']); ok('…and the same for a greeting on joining'); }
   { const H = boot(FAST); await H.start(); const replies = [];
     H.T.client.emit('messageCreate', { content: '!luna greet u1', author: { id: 'u1', bot: false }, member: { id: 'u1', displayName: 'u1', user: { bot: false } },
       mentions: { members: { first: () => null } }, guild: { id: 'g', members: { cache: new Map([['u1', { id: 'u1', displayName: 'u1', user: { username: 'u1' } }]]) } },

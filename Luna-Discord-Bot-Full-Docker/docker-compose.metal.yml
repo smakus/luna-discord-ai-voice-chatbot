@@ -29,8 +29,8 @@ services:
     # Mac only: see README → MusicBot integration.
     ports:
       - "127.0.0.1:8895:8895"
-    # Server-specific files (custom greetings), read at startup: edit, then
-    # restart Luna — no rebuild.
+    # Server-specific files (custom greetings): Luna re-reads greetings.json
+    # when it changes, so an edit takes effect without a restart.
     volumes:
       - ./Luna/local:/app/local:ro
       # The wake-word log (WAKE_LOG_FILE), kept across rebuilds.
