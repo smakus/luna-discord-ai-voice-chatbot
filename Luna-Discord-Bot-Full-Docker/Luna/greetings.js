@@ -17,14 +17,58 @@
 // A phrase can be { "text", "voice" } to be said in a voice of its own; plain
 // phrases use the person's voice (or Luna's normal one).
 //
+// ElevenLabs voice settings and seed, only where you want them (left out, the
+// voice's own saved settings are used, as on the ElevenLabs site):
+//
+//   "settings": { "stability": 0.3, "similarity_boost": 0.8 },   // 0–1 each
+//   "seed": 1234567                                              // 0–4294967295
+//
+// on the person (for all their lines) or on a phrase object (wins; settings
+// are merged name by name). Also accepted: "style" (0–1), "speed" (0.7–1.2),
+// "use_speaker_boost" (true/false) — though Eleven v4 uses only stability and
+// similarity. A seed makes a re-render likely, not certain, to sound the same;
+// "!luna greet @person <n> new" tries a new take and says its seed. Bad values
+// are reported and skipped. Not used for Chatterbox voices.
+//
 // Keyed by Discord user ID, which survives renames. {user} and {name} are the
 // person's speakable name. Any problem with an entry is reported and that
 // entry is skipped; the person then gets the normal greeting.
 
 const fs = require('fs');
 
-// → Map(userId → { name, voice, phrases: [{ text, voice }] }), each phrase's
-// voice already resolved ('' = Luna's normal voice). A missing file is no greetings.
+// → Map(userId → { name, voice, phrases: [{ text, voice, settings, seed }] }),
+// each phrase's voice, settings (null = the voice's own) and seed (null =
+// none) already resolved ('' voice = Luna's normal voice). A missing file is
+// no greetings.
+
+const SETTINGS = {
+  stability:         v => typeof v === 'number' && v >= 0 && v <= 1,
+  similarity_boost:  v => typeof v === 'number' && v >= 0 && v <= 1,
+  style:             v => typeof v === 'number' && v >= 0 && v <= 1,
+  speed:             v => typeof v === 'number' && v >= 0.7 && v <= 1.2,
+  use_speaker_boost: v => typeof v === 'boolean',
+};
+const MAX_SEED = 4294967295;
+
+// The valid settings of `raw` (an object), each bad one reported. → {} when none.
+function readSettings(raw, where, warn) {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) { warn(`[greet] ${where}: "settings" should be an object — ignored`); return {}; }
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!SETTINGS[k]) warn(`[greet] ${where}: unknown setting "${k}" — ignored (known: ${Object.keys(SETTINGS).join(', ')})`);
+    else if (!SETTINGS[k](v)) warn(`[greet] ${where}: setting ${k} = ${JSON.stringify(v)} is out of range — ignored`);
+    else out[k] = v;
+  }
+  return out;
+}
+
+function readSeed(raw, where, warn) {
+  if (raw === undefined || raw === null) return null;
+  if (Number.isInteger(raw) && raw >= 0 && raw <= MAX_SEED) return raw;
+  warn(`[greet] ${where}: seed ${JSON.stringify(raw)} should be a whole number from 0 to ${MAX_SEED} — ignored`);
+  return null;
+}
 function loadCustomGreetings(file, { warn = () => {} } = {}) {
   const greetings = new Map();
   if (!fs.existsSync(file)) return greetings;
@@ -43,11 +87,17 @@ function loadCustomGreetings(file, { warn = () => {} } = {}) {
     const label = entry?.name ? `${entry.name} (${id})` : id;
     if (!/^\d{5,25}$/.test(id)) { warn(`[greet] "${id}" is not a Discord user ID — skipped`); continue; }
     const voice = typeof entry?.voice === 'string' && entry.voice.trim() ? entry.voice.trim() : '';
-    const phrases = (Array.isArray(entry?.phrases) ? entry.phrases : [entry?.phrases]).flatMap(p => {
-      if (typeof p === 'string') return p.trim() ? [{ text: p.trim(), voice }] : [];
+    const theirSettings = readSettings(entry?.settings, label, warn);
+    const theirSeed = readSeed(entry?.seed, label, warn);
+    const resolved = (settings, seed) => ({ settings: Object.keys(settings).length ? settings : null, seed });
+    const phrases = (Array.isArray(entry?.phrases) ? entry.phrases : [entry?.phrases]).flatMap((p, i) => {
+      if (typeof p === 'string') return p.trim() ? [{ text: p.trim(), voice, ...resolved(theirSettings, theirSeed) }] : [];
       if (p && typeof p === 'object' && typeof p.text === 'string' && p.text.trim()) {
         const own = typeof p.voice === 'string' && p.voice.trim() ? p.voice.trim() : voice;
-        return [{ text: p.text.trim(), voice: own }];
+        const where = `${label} line ${i + 1}`;
+        const settings = { ...theirSettings, ...readSettings(p.settings, where, warn) };
+        const seed = p.seed === undefined ? theirSeed : readSeed(p.seed, where, warn);
+        return [{ text: p.text.trim(), voice: own, ...resolved(settings, seed) }];
       }
       if (p !== undefined && p !== null) warn(`[greet] ${label}: a phrase should be text or { "text", "voice" } — skipped`);
       return [];

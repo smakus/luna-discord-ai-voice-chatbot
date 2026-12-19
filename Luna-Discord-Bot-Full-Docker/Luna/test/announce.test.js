@@ -192,6 +192,43 @@ async function inChannel(env = {}) {
     fs.writeFileSync(file, JSON.stringify({ '371034505349169152': { phrases: ['Third for {user}.'] } }));
     await H.wait(450); H.move('371034505349169152', 'B', 'A'); await H.wait(80);
     assert.deepStrictEqual(H.said().slice(-1), ['Third for User X.']); ok('…and the same for a greeting on joining'); }
+  console.log('voice settings and seeds');
+  { const { loadCustomGreetings } = require('../greetings'); const warns = [];
+    const g = loadCustomGreetings(greetFile({ '371034505349169152': { voice: 'V1', settings: { stability: 0.5, similarity_boost: 0.8 }, seed: 7, phrases: [
+      'Plain {user}.',
+      { text: 'Own {user}.', settings: { stability: 0.2 }, seed: 99 },
+      { text: 'Bad {user}.', settings: { stability: 2, loudness: 1, speed: 1.1 }, seed: -1 },
+      { text: 'Clone {user}.', voice: 'chatterbox:stewart' }] },
+      '222222222222222222': { phrases: ['Untouched {user}.'] } }), { warn: m => warns.push(m) });
+    const x = g.get('371034505349169152').phrases;
+    assert.deepStrictEqual(x.map(p => [p.settings, p.seed]), [
+      [{ stability: 0.5, similarity_boost: 0.8 }, 7], [{ stability: 0.2, similarity_boost: 0.8 }, 99], [{ stability: 0.5, similarity_boost: 0.8, speed: 1.1 }, null], [{ stability: 0.5, similarity_boost: 0.8 }, 7]]);
+    assert.deepStrictEqual(g.get('222222222222222222').phrases.map(p => [p.settings, p.seed]), [[null, null]]);
+    assert.ok(warns.some(w => /line 3: setting stability = 2 is out of range/.test(w)) && warns.some(w => /line 3: unknown setting "loudness"/.test(w)) && warns.some(w => /line 3: seed -1 should be a whole number/.test(w)), warns.join('\n'));
+    ok('settings and seed: the person\'s for every line, a line\'s own win (merged name by name); none set → null (the voice\'s own); bad values reported and skipped'); }
+  { const file = greetFile({ '371034505349169152': { voice: 'VOICE1', phrases: ['Plain {user}.', { text: 'Third for {user}.', voice: 'VOICE3', settings: { stability: 0.3 } }, { text: 'Clone {user}.', voice: 'chatterbox:stewart' }] } });
+    const H = await inChannel({ GREETINGS_FILE: file }); H.S.names = { '371034505349169152': 'User X' }; const replies = [];
+    const greetX = async args => { H.S.voiceTts = undefined; replies.length = 0; H.T.client.emit('messageCreate', { content: `!luna greet <@371034505349169152> ${args}`, author: { id: 'u1', bot: false },
+      member: { id: 'u1', displayName: 'u1', user: { bot: false } }, mentions: { members: { first: () => ({ id: '371034505349169152', displayName: 'User X', user: { bot: false, tag: 'userx', username: 'userx' } }) } },
+      guild: { id: 'g', members: { cache: new Map() } }, channel: H.text, reply: async r => { replies.push(r); }, react: async () => {} }); await H.wait(80); };
+    await greetX('2');
+    assert.deepStrictEqual(H.S.voiceTts.map(v => [v.text, v.voice, v.settings, v.seed, v.slot]), [['Third for User X.', 'VOICE3', { stability: 0.3 }, null, 'greeting:371034505349169152:2']]);
+    ok('a line with settings → sent with them, under its slot');
+    await greetX('2 new');
+    const take = H.S.voiceTts[0];
+    assert.ok(Number.isInteger(take.seed) && take.seed >= 0 && take.seed <= 4294967295, String(take.seed));
+    assert.deepStrictEqual([take.text, take.voice, take.settings, take.slot], ['Third for User X.', 'VOICE3', { stability: 0.3 }, null]);
+    assert.deepStrictEqual(replies, [`New take of greeting 2 of 3 for **User X**, seed **${take.seed}**. To keep it, add \`"seed": ${take.seed}\` to that line in greetings.json.`]);
+    ok('"!luna greet @X 2 new" → a fresh take with a random seed and the line\'s settings, not under its slot; the reply gives the seed');
+    await greetX('2 new'); assert.notStrictEqual(H.S.voiceTts[0].seed, take.seed); ok('…each "new" a different seed');
+    fs.writeFileSync(file, JSON.stringify({ '371034505349169152': { voice: 'VOICE1', phrases: ['Plain {user}.', { text: 'Third for {user}.', voice: 'VOICE3', settings: { stability: 0.3 }, seed: take.seed }, { text: 'Clone {user}.', voice: 'chatterbox:stewart' }] } }));
+    await greetX('2');
+    assert.deepStrictEqual(H.S.voiceTts.map(v => [v.seed, v.slot]), [[take.seed, 'greeting:371034505349169152:2']]);
+    assert.deepStrictEqual(replies, [`Greeting 2 of 3 for **User X** (seed ${take.seed}).`]);
+    ok('the seed pinned in the file → the line is said with it, under its slot');
+    await greetX('3 new'); assert.strictEqual(H.S.voiceTts, undefined);
+    assert.deepStrictEqual(replies, ['Greeting 3 for **User X** is in a Chatterbox voice; seeds are for ElevenLabs voices only.']);
+    await greetX('new'); assert.ok(H.S.voiceTts || /Chatterbox/.test(replies[0])); ok('"new" for a Chatterbox line → says seeds are ElevenLabs only; "new" alone picks a line'); }
   { const H = boot(FAST); await H.start(); const replies = [];
     H.T.client.emit('messageCreate', { content: '!luna greet u1', author: { id: 'u1', bot: false }, member: { id: 'u1', displayName: 'u1', user: { bot: false } },
       mentions: { members: { first: () => null } }, guild: { id: 'g', members: { cache: new Map([['u1', { id: 'u1', displayName: 'u1', user: { username: 'u1' } }]]) } },

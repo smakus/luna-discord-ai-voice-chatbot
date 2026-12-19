@@ -12,7 +12,7 @@ const res = (status, payload, audio) => () => ({ ok: status < 300, status,
 const fakeFetch = async (url, init = {}) => {
   if (url.endsWith('/health')) { calls.push({ who: 'cb-health', url }); return { ok: true, status: 200, json: async () => ({ voices: ['default', 'tupac'] }) }; }
   const who = url.includes('kokoro') ? 'kokoro' : url.includes('qwen') ? 'qw' : url.includes('chatterbox') ? 'cb' : 'el';
-  const sent = JSON.parse(init.body); calls.push({ who, url, voice: sent.voice, stream: sent.stream, text: sent.text ?? sent.input, model: sent.model_id, key: init.headers['xi-api-key'] });
+  const sent = JSON.parse(init.body); calls.push({ who, url, voice: sent.voice, stream: sent.stream, text: sent.text ?? sent.input, model: sent.model_id, key: init.headers['xi-api-key'], sent });
   const r = script[who].length > 1 ? script[who].shift() : script[who][0];
   if (r === 'hang') return new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(init.signal.reason)));
   if (r === 'neterr') throw new TypeError('fetch failed');
@@ -332,6 +332,36 @@ const keepAlive = setInterval(() => {}, 1000);
       await read(await t.fetchTTSInVoice('One for kenbeans.', 'V10', { cache: true, slot: 'greeting:371034505349169152:1' }));
       await read(await t.fetchTTS('Let me look.', { cache: true })); await settle();
       assert.strictEqual(audio().length, 3); say('other lines (other slots, or none) are left alone');
+      fs.rmSync(d, { recursive: true, force: true }); }
+    // Voice settings and seed (custom greetings): sent to ElevenLabs, part of the key.
+    { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-tts-tuning-'));
+      const audio = () => fs.readdirSync(d).filter(f => f.endsWith('.audio')).sort();
+      const slot = 'greeting:371034505349169152:3';
+      t = load({ ...CB_CACHE, TTS_CACHE_DIR: d }, {}, fs);
+      await read(await t.fetchTTSInVoice('Third.', 'V3', { cache: true, slot })); await settle();
+      assert.ok(!('voice_settings' in calls[0].sent) && !('seed' in calls[0].sent)); const plain = audio();
+      say('no settings or seed → none sent (the voice\'s own saved settings)');
+      calls = []; await read(await t.fetchTTSInVoice('Third.', 'V3', { cache: true, slot, settings: { stability: 0.3, similarity_boost: 0.8 } })); await settle();
+      assert.deepStrictEqual([calls.length, calls[0].sent.voice_settings, calls[0].sent.seed], [1, { stability: 0.3, similarity_boost: 0.8 }, undefined]);
+      assert.strictEqual(audio().length, 1); assert.notDeepStrictEqual(audio(), plain);
+      say('settings added → sent as voice_settings, rendered afresh, the old audio replaced');
+      calls = []; await read(await t.fetchTTSInVoice('Third.', 'V3', { cache: true, slot, settings: { similarity_boost: 0.8, stability: 0.3 } })); await settle();
+      assert.strictEqual(calls.length, 0); say('the same settings in another order → the same cached audio');
+      calls = []; await read(await t.fetchTTSInVoice('Third.', 'V3', { cache: true, slot, settings: { stability: 0.4, similarity_boost: 0.8 } })); await settle();
+      assert.strictEqual(calls.length, 1); assert.strictEqual(audio().length, 1); say('a setting changed → rendered afresh, the old audio replaced');
+      // A re-roll: cached under its seed, not the slot; pinning that seed plays that very take.
+      calls = []; await read(await t.fetchTTSInVoice('Third.', 'V3', { cache: true, slot: null, settings: { stability: 0.4, similarity_boost: 0.8 }, seed: 4242 })); await settle();
+      assert.strictEqual(calls[0].sent.seed, 4242); assert.strictEqual(audio().length, 2, 'the take is kept beside the slot\'s audio');
+      calls = []; await read(await t.fetchTTSInVoice('Third.', 'V3', { cache: true, slot, settings: { stability: 0.4, similarity_boost: 0.8 }, seed: 4242 })); await settle();
+      assert.strictEqual(calls.length, 0); assert.strictEqual(audio().length, 1);
+      say('a new take (seed 4242) kept; seed 4242 then pinned → that very take plays, no request, and it replaces the slot\'s old audio');
+      calls = []; await read(await t.fetchTTSInVoice('Hi.', 'chatterbox:tupac', { cache: true, settings: { stability: 0.3 }, seed: 5 }));
+      const cb = calls.find(c => c.who === 'cb'); assert.ok(!('voice_settings' in cb.sent) && !('seed' in cb.sent));
+      say('a Chatterbox voice → no settings or seed sent');
+      t = load({ ...EL, TTS_CACHE_DIR: d }, {}, fs);
+      calls = []; await read(await t.fetchTTS('Plain line.', { cache: true, settings: { stability: 0.6 }, seed: 1 }));
+      assert.deepStrictEqual([calls[0].sent.voice_settings, calls[0].sent.seed], [{ stability: 0.6 }, 1]);
+      say('a line in Luna\'s own voice with settings and seed → sent too');
       fs.rmSync(d, { recursive: true, force: true }); }
     // Only ElevenLabs is cached: the local voices always render afresh.
     { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-tts-local-'));

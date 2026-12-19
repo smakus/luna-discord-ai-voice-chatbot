@@ -345,7 +345,9 @@ function createTTS({ config, fetch, console, fs = null }) {
     speakable: text => keepTags(text, ELEVENLABS_TAGS ? 'any' : null),
     configured: () => Boolean(ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID),
     voiceKey: (voiceId = ELEVENLABS_VOICE_ID) => `ElevenLabs/${ELEVENLABS_MODEL}/${voiceId}/${ELEVENLABS_FORMAT}`,
-    async synthesize(text, signal, voiceId = ELEVENLABS_VOICE_ID) {
+    // settings: voice_settings for this request (null = the voice's own saved
+    // ones); seed: best-effort repeatable sampling (null = none).
+    async synthesize(text, signal, voiceId = ELEVENLABS_VOICE_ID, { settings = null, seed = null } = {}) {
       const url = `${ELEVENLABS_BASE_URL}/v1/text-to-speech/${encodeURIComponent(voiceId)}` +
         `/stream?output_format=${encodeURIComponent(ELEVENLABS_FORMAT)}`;
       // A slot is held until ElevenLabs has sent the whole sentence: that is
@@ -357,7 +359,8 @@ function createTTS({ config, fetch, console, fs = null }) {
           res = await request('ElevenLabs', url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'xi-api-key': ELEVENLABS_API_KEY },
-            body: JSON.stringify({ text, model_id: ELEVENLABS_MODEL }),
+            body: JSON.stringify({ text, model_id: ELEVENLABS_MODEL,
+              ...(settings ? { voice_settings: settings } : {}), ...(seed != null ? { seed } : {}) }),
           }, ELEVENLABS_TIMEOUT_MS, signal);
         } catch (err) {
           release();
@@ -439,8 +442,17 @@ function createTTS({ config, fetch, console, fs = null }) {
   // afresh. slot: tts-cache.js's — one cached file per line (a person's
   // greeting line), the old one deleted when it's rendered afresh.
   const cacheable = (cache, provider) => cache && provider === elevenlabs;
+  // Voice settings and seed (custom greetings) are ElevenLabs's, and part of
+  // the cache key — a changed setting or seed is rendered afresh. Lines
+  // without them keep the key they always had.
+  const tuning = (provider, settings, seed) => provider === elevenlabs ? { settings, seed } : {};
+  const tuningKey = (provider, settings, seed) => {
+    if (provider !== elevenlabs || (!settings && seed == null)) return '';
+    const sorted = settings ? Object.fromEntries(Object.entries(settings).sort(([a], [b]) => a.localeCompare(b))) : null;
+    return `|${JSON.stringify({ settings: sorted, seed: seed ?? null })}`;
+  };
 
-  async function fetchTTS(text, { signal, cache = false, slot = null } = {}) {
+  async function fetchTTS(text, { signal, cache = false, slot = null, settings = null, seed = null } = {}) {
     for (let i = 0; i < chain.length; i++) {
       if (signal && signal.aborted) return null;
       const provider = chain[i];
@@ -451,7 +463,7 @@ function createTTS({ config, fetch, console, fs = null }) {
       if (!spoken) return null;
 
       if (cacheable(cache, provider)) {
-        const cached = await phraseCache.get(provider.voiceKey(), spoken, { slot });
+        const cached = await phraseCache.get(provider.voiceKey() + tuningKey(provider, settings, seed), spoken, { slot });
         if (cached) return cached;
       }
 
@@ -460,12 +472,12 @@ function createTTS({ config, fetch, console, fs = null }) {
       if (isBenched(provider) && !isLast) continue;
 
       try {
-        const stream = await provider.synthesize(spoken, signal);
+        const stream = await provider.synthesize(spoken, signal, undefined, tuning(provider, settings, seed));
         if (benchedUntil.has(provider)) {
           benchedUntil.delete(provider);
           console.log(`[tts] ${provider.name} is working again`);
         }
-        return cacheable(cache, provider) ? phraseCache.store(provider.voiceKey(), spoken, stream, { slot }) : stream;
+        return cacheable(cache, provider) ? phraseCache.store(provider.voiceKey() + tuningKey(provider, settings, seed), spoken, stream, { slot }) : stream;
       } catch (err) {
         if (err instanceof TTSError && err.kind === 'cancelled') return null;
         const next = chain[i + 1];
@@ -499,20 +511,20 @@ function createTTS({ config, fetch, console, fs = null }) {
     return { provider: elevenlabs, as: voiceId };
   }
 
-  async function fetchTTSInVoice(text, voiceId, { signal, cache = false, slot = null } = {}) {
+  async function fetchTTSInVoice(text, voiceId, { signal, cache = false, slot = null, settings = null, seed = null } = {}) {
     if (!voiceId) return null;
     const { provider, as } = voiceFor(voiceId);
     if (!as || !provider.configured()) return null;
     const spoken = pronounce(TTS_EXPRESSIVE ? provider.speakable(text) : stripAudioTags(text));
     if (!spoken) return null;
     if (cacheable(cache, provider)) {
-      const cached = await phraseCache.get(provider.voiceKey(as), spoken, { slot });
+      const cached = await phraseCache.get(provider.voiceKey(as) + tuningKey(provider, settings, seed), spoken, { slot });
       if (cached) return cached;
     }
     if (isBenched(provider)) return null;
     try {
-      const stream = await provider.synthesize(spoken, signal, as);
-      return cacheable(cache, provider) ? phraseCache.store(provider.voiceKey(as), spoken, stream, { slot }) : stream;
+      const stream = await provider.synthesize(spoken, signal, as, tuning(provider, settings, seed));
+      return cacheable(cache, provider) ? phraseCache.store(provider.voiceKey(as) + tuningKey(provider, settings, seed), spoken, stream, { slot }) : stream;
     } catch (err) {
       if (!(err instanceof TTSError && err.kind === 'cancelled')) console.error(`[tts] voice ${voiceId}: ${err.message}`);
       return null;

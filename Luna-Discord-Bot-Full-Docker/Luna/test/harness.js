@@ -57,7 +57,7 @@ module.exports = function boot(env = {}) {
   const tts = { createTTS: () => tts,
     describeTTS: () => 'Fake', expressivePrompt: () => '',
     // A specific ElevenLabs voice (custom greetings): S.voiceDown makes it unavailable.
-    fetchTTSInVoice: async (text, voice, opts = {}) => { (S.voiceTts ??= []).push({ text, voice, slot: opts.slot }); if (S.voiceDown) return null;
+    fetchTTSInVoice: async (text, voice, opts = {}) => { (S.voiceTts ??= []).push({ text, voice, slot: opts.slot, settings: opts.settings, seed: opts.seed }); if (S.voiceDown) return null;
       const st = new PassThrough(); st.ttsText = `[voice ${voice}] ${text}`; S.tts.push({ text: st.ttsText }); return st; },
     // Chatterbox's voices (S.cbVoices; null = not running) and a .wav render (S.wavDown makes it fail).
     chatterboxVoices: async () => S.cbVoices === undefined ? ['default', 'luna', 'stewart', 'tupac'] : S.cbVoices,
@@ -65,7 +65,7 @@ module.exports = function boot(env = {}) {
       return Buffer.from('RIFF....WAVEfmt ' + text); },
     checkVoice: async voice => (S.badVoices || []).includes(voice) ? { name: null, reason: 'ElevenLabs says 404' } : { name: 'Some Voice' },
     fetchTTS: (text, opts = {}) => {
-      const rec = { text, signal: opts.signal, cache: opts.cache, slot: opts.slot, destroyed: false };
+      const rec = { text, signal: opts.signal, cache: opts.cache, slot: opts.slot, settings: opts.settings, seed: opts.seed, destroyed: false };
       S.tts.push(rec);
       return new Promise(res => setTimeout(() => {
         if (opts.signal?.aborted) return res(null);
